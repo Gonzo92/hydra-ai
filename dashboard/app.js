@@ -1,0 +1,711 @@
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+const TITLES = {
+  overview: ["Overview", "live state of the zero-cost inference fabric"],
+  providers: ["Providers", "registry, health and enablement"],
+  models: ["Models", "capabilities, pricing and routability"],
+  usage: ["Usage & Quotas", "estimated local consumption, never fabricated"],
+  requests: ["Live Requests", "most recent gateway traffic"],
+  queue: ["Task Queue", "asynchronous jobs waiting for free capacity"],
+  workflows: ["Workflows", "n8n automation surface"],
+  benchmarks: ["Benchmarks", "latency and success derived from real traffic"],
+  system: ["System Health", "host resources on the Raspberry Pi"],
+  credentials: ["API Credentials", "provider keys, encrypted at rest"],
+  settings: ["Settings", "policy, client wiring and operator actions"],
+};
+
+let current = "overview";
+let timer = null;
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function toast(message, bad = false) {
+  const el = $("#toast");
+  el.innerHTML = `<div class="toast ${bad ? "bad" : ""}">${esc(message)}</div>`;
+  setTimeout(() => { el.innerHTML = ""; }, 4200);
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    method: options.method || "GET",
+    headers: options.body ? { "Content-Type": "application/json" } : {},
+    body: options.body ? JSON.stringify(options.body) : undefined,
+    credentials: "same-origin",
+  });
+  if (res.status === 401) {
+    showLogin();
+    throw new Error("unauthorized");
+  }
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
+  if (!res.ok) throw new Error((data && (data.detail || data.error)) || `HTTP ${res.status}`);
+  return data;
+}
+
+function fmtInt(n) { return Number(n || 0).toLocaleString("en-US"); }
+function fmtMs(n) { return n ? `${fmtInt(n)} ms` : "â€”"; }
+function fmtPct(n) { return n === null || n === undefined ? "â€”" : `${n}%`; }
+function fmtBytesGb(kb) { return kb ? `${(kb / 1048576).toFixed(2)} GB` : "â€”"; }
+function fmtTime(iso) {
+  if (!iso) return "â€”";
+  const d = new Date(iso);
+  return d.toLocaleTimeString("en-GB", { hour12: false });
+}
+function fmtDateTime(iso) {
+  if (!iso) return "â€”";
+  return new Date(iso).toLocaleString("en-GB", { hour12: false });
+}
+
+function statusTag(status) {
+  if (status === "FREE_VERIFIED") return `<span class="tag free">free verified</span>`;
+  if (status === "FREE_UNVERIFIED") return `<span class="tag cfg">free unverified</span>`;
+  if (status === "REQUIRES_CONFIGURATION") return `<span class="tag cfg">needs config</span>`;
+  if (status === "TEMPORARILY_UNAVAILABLE") return `<span class="tag off">unavailable</span>`;
+  return `<span class="tag paid">paid blocked</span>`;
+}
+
+function bar(percent, invert = false) {
+  const p = Math.max(0, Math.min(100, Number(percent) || 0));
+  const cls = p > 88 ? "bad" : p > 70 ? "warn" : "";
+  return `<div class="bar ${cls}"><span style="width:${p}%"></span></div>`;
+}
+
+/* ---------------------------------------------------------------- session */
+
+async function checkSession() {
+  try {
+    const s = await api("/admin/api/session");
+    if (s.authenticated) { hideLogin(); return true; }
+  } catch { /* ignore */ }
+  showLogin();
+  return false;
+}
+
+function showLogin() {
+  $("#login").style.display = "grid";
+  $("#btn-logout").style.display = "none";
+  setTimeout(() => $("#login-pass").focus(), 50);
+}
+
+function hideLogin() {
+  $("#login").style.display = "none";
+  $("#btn-logout").style.display = "inline-block";
+}
+
+$("#login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#login-err").textContent = "";
+  try {
+    await api("/admin/api/login", { method: "POST", body: { password: $("#login-pass").value } });
+    $("#login-pass").value = "";
+    hideLogin();
+    load(current);
+  } catch (err) {
+    $("#login-err").textContent = "Sign-in failed.";
+  }
+});
+
+$("#btn-logout").addEventListener("click", async () => {
+  try { await api("/admin/api/logout", { method: "POST" }); } catch { /* ignore */ }
+  showLogin();
+});
+
+/* ---------------------------------------------------------------- routing */
+
+function setPage(page) {
+  if (!TITLES[page]) page = "overview";
+  current = page;
+  $$("#nav button").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
+  $$(".page").forEach((s) => s.classList.toggle("active", s.id === `page-${page}`));
+  $("#page-title").textContent = TITLES[page][0];
+  $("#page-sub").textContent = TITLES[page][1];
+  load(page);
+}
+
+$("#nav").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-page]");
+  if (btn) { location.hash = btn.dataset.page; }
+});
+
+window.addEventListener("hashchange", () => setPage(location.hash.replace("#", "") || "overview"));
+
+$("#btn-refresh").addEventListener("click", () => load(current));
+
+function scheduleAutoRefresh(page) {
+  if (timer) { clearInterval(timer); timer = null; }
+  if (["overview", "requests", "queue", "system"].includes(page)) {
+    timer = setInterval(() => { if (!document.hidden) load(page, true); }, 10000);
+  }
+}
+
+/* ---------------------------------------------------------------- loading */
+
+const renderers = {
+  overview: renderOverview,
+  providers: renderProviders,
+  models: renderModels,
+  usage: renderUsage,
+  requests: renderRequests,
+  queue: renderQueue,
+  workflows: renderWorkflows,
+  benchmarks: renderBenchmarks,
+  system: renderSystem,
+  credentials: renderCredentials,
+  settings: renderSettings,
+};
+
+async function load(page, silent = false) {
+  scheduleAutoRefresh(page);
+  try {
+    await renderers[page](silent);
+  } catch (err) {
+    if (String(err.message) !== "unauthorized") {
+      const host = $(`#page-${page}`);
+      host.innerHTML = `<div class="card"><div class="empty">failed to load: ${esc(err.message)}</div></div>`;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- overview */
+
+async function renderOverview(silent) {
+  const [ov, health] = await Promise.all([api("/admin/api/overview"), api("/health")]);
+  const sys = ov.system || {};
+  const mem = sys.memory || {};
+  const temp = sys.temperature_c;
+  const healthOk = health.status === "ok";
+
+  $("#pill-health").className = `pill ${healthOk ? "ok" : "warn"}`;
+  $("#pill-health").innerHTML = `<i class="dot"></i> ${healthOk ? "nominal" : "degraded"}`;
+  $("#pill-cost").textContent = `API cost ${(ov.api_cost_pln || 0).toFixed(2)} PLN`;
+
+  const providers = (ov.providers || []).filter((p) => p.status === "FREE_VERIFIED");
+  $("#page-overview").innerHTML = `
+    <div class="grid g4">
+      ${metricCard("Active providers", fmtInt(ov.active_providers), `${providers.length} verified`) }
+      ${metricCard("Eligible models", fmtInt(ov.eligible_models), "routable right now") }
+      ${metricCard("Requests today", fmtInt(ov.requests_today), `${fmtInt(ov.failures_today)} failed`) }
+      ${metricCard("Tokens today", fmtInt(ov.tokens_today), `avg ${fmtMs(ov.avg_latency_ms)}`) }
+    </div>
+    <div style="height:12px"></div>
+    <div class="grid g4">
+      ${metricCard("Queued tasks", fmtInt(ov.queued_tasks), `${fmtInt(ov.running_tasks)} running`) }
+      ${metricCard("CPU", fmtPct(sys.cpu_percent), `${sys.cpu_count || 0} cores Â· load ${(sys.load || []).map((x) => x.toFixed(2)).join(" ") || "â€”"}`, sys.cpu_percent) }
+      ${metricCard("Memory", fmtPct(mem.percent), `${fmtBytesGb(mem.used_kb)} / ${fmtBytesGb(mem.total_kb)}`, mem.percent) }
+      ${metricCard("Temperature", temp === null || temp === undefined ? "â€”" : `${temp} Â°C`, temp > 75 ? "thermal pressure" : "within range", temp ? Math.min(100, temp) : 0) }
+    </div>
+    <div style="height:12px"></div>
+    <div class="grid g3">
+      <div class="card">
+        <h2>Storage</h2>
+        <div class="metric">${sys.disk && sys.disk.percent !== null ? sys.disk.percent + "<small>%</small>" : "â€”"}</div>
+        <div class="metric-label">${sys.disk ? `${sys.disk.used_gb} GB used of ${sys.disk.total_gb} GB Â· ${sys.disk.free_gb} GB free` : "unavailable"}</div>
+        ${bar(sys.disk ? sys.disk.percent : 0)}
+      </div>
+      <div class="card">
+        <h2>Uptime</h2>
+        <div class="metric">${esc(sys.uptime_text || "â€”")}</div>
+        <div class="metric-label">swap ${sys.swap ? fmtBytesGb(sys.swap.used_kb) : "â€”"} in use</div>
+      </div>
+      <div class="card">
+        <h2>Zero-cost policy</h2>
+        <div class="metric">0.00<small>PLN</small></div>
+        <div class="metric-label">${esc(ov.cost_basis || "")}</div>
+        <div class="metric-label mono dim">execution: ${esc(ov.execution_mode || "direct")}</div>
+      </div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>Provider health <span class="dim small mono">${esc(new Date().toLocaleTimeString("en-GB", { hour12: false }))}</span></h2>
+      <table>
+        <thead><tr><th>Provider</th><th>Status</th><th>Enabled</th><th>Last success</th><th class="num">Latency</th><th>Error streak</th></tr></thead>
+        <tbody>
+          ${(ov.providers || []).map((p) => `
+            <tr>
+              <td class="mono">${esc(p.id)}</td>
+              <td>${statusTag(p.status)}</td>
+              <td>${p.enabled ? '<span class="tag free">on</span>' : '<span class="tag off">off</span>'}</td>
+              <td class="mono small">${esc(fmtDateTime(p.last_ok))}</td>
+              <td class="num mono">${esc(fmtMs(p.last_latency_ms))}</td>
+              <td class="mono ${p.consecutive_errors ? "small" : "dim"}">${esc(p.consecutive_errors || 0)}</td>
+            </tr>`).join("") || `<tr><td colspan="6" class="empty">registry empty</td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function metricCard(label, value, sub, barValue = null) {
+  const content = barValue === null || barValue === undefined ? "" : bar(barValue);
+  return `
+    <div class="card">
+      <h2>${esc(label)}</h2>
+      <div class="metric">${value}</div>
+      <div class="metric-label">${esc(sub || "")}</div>
+      ${content}
+    </div>`;
+}
+
+/* ---------------------------------------------------------------- providers */
+
+async function renderProviders() {
+  const data = await api("/admin/api/providers");
+  $("#page-providers").innerHTML = `
+    <div class="card">
+      <h2>Registry <span class="dim small mono">${data.providers.length} entries</span></h2>
+      <table>
+        <thead><tr>
+          <th>Provider</th><th>Status</th><th>Key</th><th>Routable</th><th>Cooldown</th>
+          <th class="num">Latency</th><th>Last error</th><th class="num">Actions</th>
+        </tr></thead>
+        <tbody>
+          ${data.providers.map((p) => `
+            <tr>
+              <td>
+                <div class="mono">${esc(p.id)}</div>
+                <div class="small dim">${esc(p.name)}</div>
+              </td>
+              <td>${statusTag(p.status)}</td>
+              <td>${p.needs_key ? (p.has_key ? '<span class="tag free">set</span>' : '<span class="tag off">missing</span>') : '<span class="tag dim">none</span>'}</td>
+              <td class="small mono">${p.routable_models.length ? esc(p.routable_models.join(", ")) : '<span class="dim">â€”</span>'}</td>
+              <td class="small mono">${p.cooldown_until ? esc(fmtDateTime(p.cooldown_until)) : '<span class="dim">â€”</span>'}</td>
+              <td class="num mono">${esc(fmtMs(p.last_latency_ms))}</td>
+              <td class="small truncate" title="${esc(p.last_error || "")}">${p.last_error ? esc(p.last_error) : '<span class="dim">â€”</span>'}</td>
+              <td class="num">
+                <button class="btn small" data-act="toggle" data-id="${esc(p.id)}" data-on="${p.enabled ? "1" : "0"}">${p.enabled ? "Disable" : "Enable"}</button>
+                <button class="btn small" data-act="probe" data-id="${esc(p.id)}">Probe</button>
+              </td>
+            </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>
+    <div style="height:12px"></div>
+    <div class="grid g2">
+      <div class="card">
+        <h2>Notes</h2>
+        ${data.providers.filter((p) => p.notes).map((p) => `<div class="small" style="margin-bottom:8px"><span class="mono">${esc(p.id)}</span> â€” ${esc(p.notes)}</div>`).join("")}
+      </div>
+      <div class="card">
+        <h2>Documentation</h2>
+        <div class="small" style="display:grid;gap:6px">
+          ${data.providers.map((p) => p.docs ? `<div><span class="mono">${esc(p.id)}</span> â€” <a href="${esc(p.docs)}" target="_blank" rel="noreferrer noopener">${esc(p.docs)}</a></div>` : "").join("")}
+        </div>
+      </div>
+    </div>
+  `;
+
+  $("#page-providers").onclick = async (e) => {
+    const btn = e.target.closest("button[data-act]");
+    if (!btn) return;
+    const id = btn.dataset.id;
+    try {
+      if (btn.dataset.act === "toggle") {
+        const enabled = btn.dataset.on !== "1";
+        btn.disabled = true;
+        await api(`/admin/api/providers/${encodeURIComponent(id)}`, { method: "PATCH", body: { enabled } });
+        toast(`${id}: ${enabled ? "enabled" : "disabled"}`);
+        load("providers");
+      }
+      if (btn.dataset.act === "probe") {
+        btn.disabled = true;
+        const r = await api(`/admin/api/providers/${encodeURIComponent(id)}/probe`, { method: "POST" });
+        toast(`${id}: ${r.ok ? "reachable" : "unreachable"} (${r.status || r.error || "no status"})`, !r.ok);
+        btn.disabled = false;
+      }
+    } catch (err) { toast(String(err.message), true); btn.disabled = false; }
+  };
+}
+
+/* ---------------------------------------------------------------- models */
+
+async function renderModels() {
+  const data = await api("/admin/api/models");
+  $("#page-models").innerHTML = `
+    <div class="card">
+      <h2>Aliases</h2>
+      <div class="row wrap">${data.aliases.map((a) => `<code>${esc(a)}</code>`).join("")}</div>
+      <div class="small dim" style="margin-top:10px">Aliases exist only when at least one verified free model matches the capability.</div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>Model matrix</h2>
+      <table>
+        <thead><tr><th>Model id</th><th>Capabilities</th><th class="num">Context</th><th>Tools</th><th>Vision</th><th class="num">In / Out USD per 1M</th><th>Routable</th></tr></thead>
+        <tbody>
+          ${data.models.map((m) => `
+            <tr>
+              <td class="mono">${esc(m.id)}</td>
+              <td class="small">${m.capabilities.map((c) => `<span class="tag">${esc(c)}</span>`).join(" ")}</td>
+              <td class="num mono">${m.context ? fmtInt(m.context) : "â€”"}</td>
+              <td>${m.tools ? "yes" : '<span class="dim">no</span>'}</td>
+              <td>${m.vision ? "yes" : '<span class="dim">no</span>'}</td>
+              <td class="num mono">${m.pricing_input_per_1m === null ? "unknown" : m.pricing_input_per_1m} / ${m.pricing_output_per_1m === null ? "unknown" : m.pricing_output_per_1m}</td>
+              <td>${m.routable ? '<span class="tag free">yes</span>' : `<span class="tag off" title="${esc(m.reason)}">${esc(m.reason)}</span>`}</td>
+            </tr>`).join("") || `<tr><td colspan="7" class="empty">no models registered</td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+/* ---------------------------------------------------------------- usage */
+
+async function renderUsage() {
+  const data = await api("/admin/api/usage");
+  const maxHour = Math.max(1, ...data.hourly.map((h) => h.requests));
+  $("#page-usage").innerHTML = `
+    <div class="grid g2">
+      <div class="card">
+        <h2>Last 24 h by provider</h2>
+        <table>
+          <thead><tr><th>Provider</th><th class="num">Requests</th><th class="num">Tokens</th><th class="num">Avg latency</th><th class="num">Failures</th></tr></thead>
+          <tbody>
+            ${data.per_provider.map((p) => `
+              <tr><td class="mono">${esc(p.provider || "â€”")}</td><td class="num mono">${fmtInt(p.requests)}</td>
+              <td class="num mono">${fmtInt(p.tokens)}</td><td class="num mono">${fmtMs(p.avg_latency)}</td>
+              <td class="num mono">${fmtInt(p.failures)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">no traffic yet</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h2>Requests per hour</h2>
+        <div class="spark">
+          ${data.hourly.map((h) => `<i style="height:${Math.max(2, Math.round((h.requests / maxHour) * 46))}px" title="${esc(h.hour)} Â· ${h.requests} req"></i>`).join("") || '<span class="dim small">no data</span>'}
+        </div>
+        <div class="metric-label">Peak ${maxHour} req/h Â· ${data.hourly.length} buckets</div>
+      </div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>Quota ledger</h2>
+      <table>
+        <thead><tr><th>Provider</th><th>window_kind</th><th class="num">Requests</th><th class="num">Tokens</th><th>Source</th><th>Reset</th><th>Updated</th></tr></thead>
+        <tbody>
+          ${data.quota.map((q) => `
+            <tr><td class="mono">${esc(q.provider_id)}</td><td class="mono">${esc(q.window_kind)}</td>
+            <td class="num mono">${fmtInt(q.used_requests)}</td><td class="num mono">${fmtInt(q.used_tokens)}</td>
+            <td><span class="tag ${q.source === "provider" ? "free" : "cfg"}">${esc(q.source)}</span></td>
+            <td class="small mono">${esc(fmtDateTime(q.reset_at))}</td><td class="small mono">${esc(fmtDateTime(q.updated_at))}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">ledger empty</td></tr>`}
+        </tbody>
+      </table>
+      <div class="small dim" style="margin-top:10px">${esc(data.quota_note)}</div>
+    </div>
+  `;
+}
+
+/* ---------------------------------------------------------------- requests */
+
+async function renderRequests() {
+  const data = await api("/admin/api/requests?limit=60");
+  $("#page-requests").innerHTML = `
+    <div class="card">
+      <h2>Recent traffic <span class="dim small mono">${data.requests.length} rows</span></h2>
+      <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Time</th><th>Alias</th><th>Provider</th><th>Model</th><th class="num">Status</th><th class="num">Latency</th><th class="num">Tokens</th><th>Src</th><th>Client</th><th>Error</th></tr></thead>
+        <tbody>
+          ${data.requests.map((r) => `
+            <tr>
+              <td class="mono small">${esc(fmtTime(r.ts))}</td>
+              <td class="mono small">hydra-${esc(r.alias || "auto")}</td>
+              <td class="mono small">${esc(r.provider || "â€”")}</td>
+              <td class="mono small">${esc(r.model || "â€”")}</td>
+              <td class="num mono ${r.ok ? "" : ""}"><span class="tag ${r.ok ? "free" : "paid"}">${esc(r.status || "â€”")}</span></td>
+              <td class="num mono">${esc(fmtMs(r.latency_ms))}</td>
+              <td class="num mono">${r.total_tokens ? fmtInt(r.total_tokens) : "â€”"}</td>
+              <td class="small mono dim">${esc(r.tokens_source || "â€”")}</td>
+              <td class="small mono dim">${esc(r.client || "â€”")}</td>
+              <td class="small truncate" title="${esc(r.error || "")}">${r.error ? esc(r.error.slice(0, 60)) : ""}</td>
+            </tr>`).join("") || `<tr><td colspan="10" class="empty">no requests recorded</td></tr>`}
+        </tbody>
+      </table>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------------------------------------------------------------- queue */
+
+async function renderQueue() {
+  const data = await api("/admin/api/queue?limit=60");
+  const counts = data.counts || {};
+  $("#page-queue").innerHTML = `
+    <div class="grid g4">
+      ${metricCard("Queued", fmtInt(counts.queued || 0), "waiting for capacity")}
+      ${metricCard("Running", fmtInt(counts.running || 0), "in flight")}
+      ${metricCard("Done", fmtInt(counts.done || 0), "completed")}
+      ${metricCard("Failed", fmtInt(counts.failed || 0), "exhausted retries")}
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>Tasks</h2>
+      <table>
+        <thead><tr><th>Task</th><th>Status</th><th>Alias</th><th class="num">Attempts</th><th>Created</th><th>Next attempt</th><th>Error</th></tr></thead>
+        <tbody>
+          ${data.tasks.map((t) => `
+            <tr>
+              <td class="mono small">${esc(t.id.slice(0, 8))}</td>
+              <td><span class="tag ${t.status === "done" ? "free" : t.status === "failed" ? "paid" : "cfg"}">${esc(t.status)}</span></td>
+              <td class="mono small">hydra-${esc(t.alias || "auto")}</td>
+              <td class="num mono">${esc(t.attempts)}</td>
+              <td class="small mono">${esc(fmtDateTime(t.created_at))}</td>
+              <td class="small mono">${esc(fmtDateTime(t.next_attempt_at))}</td>
+              <td class="small truncate">${t.error ? esc(t.error.slice(0, 70)) : ""}</td>
+            </tr>`).join("") || `<tr><td colspan="7" class="empty">queue empty</td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+/* ---------------------------------------------------------------- workflows */
+
+async function renderWorkflows() {
+  $("#page-workflows").innerHTML = `
+    <div class="card">
+      <h2>n8n automation</h2>
+      <div class="small" style="line-height:1.7">
+        n8n runs as an opt-in compose profile so it never consumes resources until you enable it.
+        Nothing is scheduled by default â€” no recurring inference on a free tier you did not ask for.
+      </div>
+      <div style="height:12px"></div>
+      <pre>cd /opt/hydra
+docker compose --profile automation up -d n8n</pre>
+      <div class="small dim">Then open <code>http://192.168.68.68:5678</code> and create the owner account on first launch.</div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="grid g2">
+      <div class="card">
+        <h2>Workflow surface</h2>
+        <dl class="kv">
+          <dt>Gateway base</dt><dd><code>http://api:8000/v1</code></dd>
+          <dt>Auth header</dt><dd><code>Authorization: Bearer $HYDRA_API_KEY</code></dd>
+          <dt>Alias</dt><dd><code>hydra-auto</code></dd>
+          <dt>Async submit</dt><dd><code>POST /v1/tasks</code></dd>
+          <dt>Async poll</dt><dd><code>GET /v1/tasks/{id}</code></dd>
+        </dl>
+        <div class="small dim" style="margin-top:10px">n8n receives HYDRA_API_URL and HYDRA_API_KEY through its environment.</div>
+      </div>
+      <div class="card">
+        <h2>Planned workflows</h2>
+        <div class="small" style="display:grid;gap:8px">
+          <div><span class="mono">provider-monitor</span> â€” reachability only, never inference</div>
+          <div><span class="mono">quota-manager</span> â€” reads the ledger, restores eligibility on reset</div>
+          <div><span class="mono">task-dispatcher</span> â€” drains /v1/tasks queue</div>
+          <div><span class="mono">daily-report</span> â€” summary from real request_log rows</div>
+          <div><span class="mono">research-engine</span> â€” untrusted web input, analysis only</div>
+        </div>
+        <div class="small dim" style="margin-top:10px">Stubs live in /opt/hydra/workflows. Import them manually in n8n; activating them is your decision.</div>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------------------------------------------------------------- benchmarks */
+
+async function renderBenchmarks() {
+  const data = await api("/admin/api/benchmarks");
+  $("#page-benchmarks").innerHTML = `
+    <div class="card">
+      <h2>Observed performance</h2>
+      <table>
+        <thead><tr><th>Provider</th><th>Model</th><th class="num">Samples</th><th class="num">Success</th><th class="num">Avg latency</th></tr></thead>
+        <tbody>
+          ${data.results.map((r) => `
+            <tr><td class="mono">${esc(r.provider || "â€”")}</td><td class="mono small">${esc(r.model || "â€”")}</td>
+            <td class="num mono">${fmtInt(r.samples)}</td><td class="num mono">${fmtInt(r.successes)}</td>
+            <td class="num mono">${fmtMs(r.avg_latency)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">no measurements yet</td></tr>`}
+        </tbody>
+      </table>
+      <div class="small dim" style="margin-top:10px">${esc(data.note)}</div>
+    </div>
+  `;
+}
+
+/* ---------------------------------------------------------------- system */
+
+async function renderSystem() {
+  const [sys, health] = await Promise.all([api("/admin/api/system"), api("/health")]);
+  const mem = sys.memory || {};
+  const swap = sys.swap || {};
+  $("#page-system").innerHTML = `
+    <div class="grid g4">
+      ${metricCard("CPU", fmtPct(sys.cpu_percent), `${sys.cpu_count} cores Â· load ${(sys.load || []).map((x) => x.toFixed(2)).join(" ")}`, sys.cpu_percent)}
+      ${metricCard("Memory", fmtPct(mem.percent), `${fmtBytesGb(mem.used_kb)} / ${fmtBytesGb(mem.total_kb)}`, mem.percent)}
+      ${metricCard("Temperature", sys.temperature_c === null ? "â€”" : `${sys.temperature_c} Â°C`, sys.temperature_c > 75 ? "throttling risk" : "within range", sys.temperature_c ? Math.min(100, sys.temperature_c) : 0)}
+      ${metricCard("Disk", fmtPct(sys.disk.percent), `${sys.disk.used_gb} / ${sys.disk.total_gb} GB`, sys.disk.percent)}
+    </div>
+    <div style="height:12px"></div>
+    <div class="grid g2">
+      <div class="card">
+        <h2>Host</h2>
+        <dl class="kv">
+          <dt>Uptime</dt><dd class="mono">${esc(sys.uptime_text || "â€”")}</dd>
+          <dt>Swap used</dt><dd class="mono">${fmtBytesGb(swap.used_kb)} (${fmtPct(swap.percent)})</dd>
+          <dt>Disk free</dt><dd class="mono">${sys.disk.free_gb} GB</dd>
+          <dt>Load 1/5/15</dt><dd class="mono">${(sys.load || []).map((x) => x.toFixed(2)).join(" / ") || "â€”"}</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <h2>Service checks</h2>
+        <table>
+          <thead><tr><th>Check</th><th>State</th><th>Detail</th></tr></thead>
+          <tbody>
+            ${Object.entries(health.checks || {}).map(([k, v]) => `
+              <tr><td class="mono">${esc(k)}</td>
+              <td><span class="tag ${v.ok ? "free" : "paid"}">${v.ok ? "ok" : "fail"}</span></td>
+              <td class="small mono">${esc(v.error || (v.eligible_models !== undefined ? `${v.eligible_models} models` : v.status || ""))}</td></tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------------------------------------------------------------- credentials */
+
+async function renderCredentials() {
+  const data = await api("/admin/api/providers");
+  const needs = data.providers.filter((p) => p.needs_key);
+  $("#page-credentials").innerHTML = `
+    <div class="card">
+      <h2>Provider credentials</h2>
+      <div class="small dim" style="margin-bottom:12px">
+        Keys are encrypted with HYDRA_SECRET_KEY and stored in Postgres. They are never returned to the browser.
+      </div>
+      <table>
+        <thead><tr><th>Provider</th><th>State</th><th>Envelope</th><th style="width:38%">Set new key</th></tr></thead>
+        <tbody>
+          ${needs.map((p) => `
+            <tr>
+              <td><div class="mono">${esc(p.id)}</div><div class="small dim">${esc(p.name)}</div></td>
+              <td>${p.has_key ? '<span class="tag free">stored</span>' : '<span class="tag off">missing</span>'}</td>
+              <td class="small mono dim">${p.auth}${p.notes ? "" : ""}</td>
+              <td>
+                <div class="row">
+                  <input type="password" placeholder="paste key" data-key-input="${esc(p.id)}" autocomplete="off" />
+                  <button class="btn" data-key-save="${esc(p.id)}">Save</button>
+                </div>
+              </td>
+            </tr>`).join("") || `<tr><td colspan="4" class="empty">no providers require credentials</td></tr>`}
+        </tbody>
+      </table>
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>Registration links</h2>
+      <div class="small" style="display:grid;gap:6px">
+        ${needs.map((p) => `<div><span class="mono">${esc(p.id)}</span> â€” <a href="${esc(p.docs)}" target="_blank" rel="noreferrer noopener">${esc(p.docs)}</a></div>`).join("")}
+      </div>
+    </div>
+  `;
+
+  $("#page-credentials").onclick = async (e) => {
+    const btn = e.target.closest("button[data-key-save]");
+    if (!btn) return;
+    const id = btn.dataset.keySave;
+    const input = $(`input[data-key-input="${id}"]`);
+    if (!input || !input.value.trim()) { toast("paste a key first", true); return; }
+    btn.disabled = true;
+    try {
+      const r = await api(`/admin/api/providers/${encodeURIComponent(id)}/key`, { method: "PUT", body: { key: input.value.trim() } });
+      input.value = "";
+      toast(`${id}: key stored (${r.masked})`);
+      load("credentials");
+    } catch (err) { toast(String(err.message), true); btn.disabled = false; }
+  };
+}
+
+/* ---------------------------------------------------------------- settings */
+
+async function renderSettings() {
+  const s = await api("/admin/api/settings");
+  const origin = location.origin;
+  $("#page-settings").innerHTML = `
+    <div class="grid g2">
+      <div class="card">
+        <h2>Policy</h2>
+        <dl class="kv">
+          <dt>Execution</dt><dd class="mono">${esc(s.execution_mode)}</dd>
+          <dt>Strict zero cost</dt><dd class="mono">${s.strict_zero_cost ? "enforced" : "relaxed"}</dd>
+          <dt>Restricted terms</dt><dd class="mono">${s.allow_restricted_terms ? "allowed" : "blocked"}</dd>
+          <dt>Dedupe window</dt><dd class="mono">${s.dedupe_window_seconds}s</dd>
+          <dt>Request timeout</dt><dd class="mono">${s.request_timeout_seconds}s</dd>
+          <dt>Providers</dt><dd class="mono">${s.provider_count}</dd>
+          <dt>Registry loaded</dt><dd class="mono">${esc(fmtDateTime(s.registry_loaded_at))}</dd>
+          <dt>Encryption</dt><dd class="mono">${s.encryption_available ? "available" : "MISSING KEY"}</dd>
+        </dl>
+        <div style="height:12px"></div>
+        <button class="btn" id="btn-reload-registry">Reload registry</button>
+      </div>
+      <div class="card">
+        <h2>Change admin password</h2>
+        <div style="display:grid;gap:8px">
+          <input type="password" id="pw-current" placeholder="current password" autocomplete="current-password" />
+          <input type="password" id="pw-new" placeholder="new password (min 10 chars)" autocomplete="new-password" />
+          <button class="btn primary" id="btn-change-pw">Update password</button>
+        </div>
+      </div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>Client configuration</h2>
+      <div class="small dim" style="margin-bottom:8px">OpenAI-compatible. Alias <code>hydra-auto</code> selects the best eligible free model.</div>
+      <pre># curl
+curl ${origin}/v1/chat/completions \\
+  -H "Authorization: Bearer $HYDRA_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"hydra-auto","messages":[{"role":"user","content":"hello"}]}'</pre>
+      <pre># Python (openai>=1.0)
+from openai import OpenAI
+client = OpenAI(base_url="${origin}/v1", api_key=os.environ["HYDRA_API_KEY"])
+client.chat.completions.create(model="hydra-auto",
+    messages=[{"role": "user", "content": "hello"}])</pre>
+      <pre># OpenCode provider block (opencode.jsonc)
+{
+  "provider": {
+    "hydra": {
+      "npm": "@ai-sdk/openai-compatible",
+      "options": { "baseURL": "${origin}/v1", "apiKey": "{env:HYDRA_API_KEY}" },
+      "models": { "hydra-auto": { "name": "HYDRA auto" } }
+    }
+  }
+}</pre>
+    </div>
+  `;
+
+  $("#btn-reload-registry").onclick = async () => {
+    try {
+      const r = await api("/admin/api/registry/reload", { method: "POST" });
+      toast(`registry reloaded: ${r.providers} providers`);
+      load("settings");
+    } catch (err) { toast(String(err.message), true); }
+  };
+
+  $("#btn-change-pw").onclick = async () => {
+    try {
+      await api("/admin/api/password", {
+        method: "POST",
+        body: { current: $("#pw-current").value, new: $("#pw-new").value },
+      });
+      toast("password updated");
+      $("#pw-current").value = "";
+      $("#pw-new").value = "";
+    } catch (err) { toast(String(err.message), true); }
+  };
+}
+
+/* ---------------------------------------------------------------- boot */
+
+(async function boot() {
+  const ok = await checkSession();
+  const page = location.hash.replace("#", "") || "overview";
+  if (ok) setPage(page);
+  else {
+    $$("#nav button").forEach((b) => b.classList.toggle("active", b.dataset.page === "overview"));
+  }
+})();

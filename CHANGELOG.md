@@ -1,0 +1,30 @@
+# CHANGELOG
+
+## 2026-11-24 — initial deployment
+
+- Discovered the Pi at 192.168.68.68 (`omarchy.local`, Pi 5 rev 1.1, 8 GB).
+- Established key-only SSH as `gonzo`; confirmed Pi 5 USB-C is power-only.
+- Converted the machine to headless: `sddm` disabled, `multi-user.target`,
+  `fstrim.timer` enabled, Docker group granted, Docker enabled at boot.
+- Deployed the stack: PostgreSQL 16, HYDRA API (FastAPI), nginx + dashboard,
+  mock provider, LiteLLM, and n8n behind an opt-in profile.
+- Implemented the zero-cost policy engine, capability aliases, latency-ordered
+  routing, failover, cooldowns, 429/402 recovery with `Retry after` parsing,
+  response dedupe, token ledger and a persistent async queue.
+- Built the dashboard with eleven operational views, argon2 session auth and
+  masked provider credentials encrypted with Fernet.
+- Verified provider evidence: Pollinations free anonymous tier works with no key;
+  LLM7 is a paid aggregator and was blocked.
+- Hardened the host: UFW LAN/tailnet only, SSH key-only, root login disabled.
+- Added encrypted backup and verified a real restore into a throwaway database.
+- Documented architecture, providers, deployment, security, tasks and tests.
+
+### Fixed during the deployment
+
+- `window` is a reserved word in PostgreSQL — quota column renamed to `window_kind`.
+- PowerShell-written files carried a UTF-8 BOM that broke SQL and Python parsing —
+  BOM stripped and the migration reader made BOM-tolerant.
+- `docker compose pull` tried to fetch the locally built API image — pull list
+  narrowed to registry images.
+- Kernel exposes no memory cgroup controller, so `mem_limit` was removed rather
+  than leaving silently-ignored limits in the compose file.
