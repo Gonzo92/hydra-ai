@@ -135,6 +135,38 @@ Then install Tailscale on the phone, sign in to the same tailnet, and use
 `https://<pi-tailnet-name>:8443/app/` (or enable Tailscale HTTPS certificates
 with `tailscale cert` for a trusted certificate and working PWA install).
 Do not open ports on the router.
+
+## Tailscale (remote access)
+
+Installed from the static ARM64 tarball into `/opt/tailscale`, with
+`tailscaled.service` enabled at boot. No distro package manager was used.
+
+```bash
+# one-time, interactive: open the URL printed by the command
+/opt/tailscale/tailscale up --hostname hydra --accept-dns=false --ssh
+
+# after authorization: trusted HTTPS on the tailnet only (no Funnel)
+sudo /opt/tailscale/tailscale serve --bg --https=443 http://127.0.0.1:8080
+sudo /opt/tailscale/tailscale serve status
+```
+
+Expected URL once authorized: `https://hydra.taild490a1.ts.net/app/`
+
+Cookies are host-scoped, so on the new hostname the device credential does not
+apply. Open the URL on the phone once and either sign in with the administrator
+password or pair the device with a code generated from a LAN session
+(Settings → Urządzenia → Sparuj inne urządzenie).
+
+Never enable Funnel (`--funnel`) or router port forwarding.
+
+## Power swap runbook
+
+1. `sudo poweroff` (only after the operator confirms).
+2. Wait for the green LED to stop, disconnect the current cable, connect the
+   independent supply.
+3. After boot, verify: `systemctl is-active tailscaled docker`,
+   `docker compose ps`, `curl -s localhost:8080/health`,
+   `/opt/tailscale/tailscale status`.
 ## Backup
 
 ```bash

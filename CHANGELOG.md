@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 2026-11-25 — Final deployment checkpoint (Tailscale, power)
+
+- Installed Tailscale 1.104.7 on the Pi from the official **static** ARM64
+  tarball (no pacman transaction, no partial upgrade) with a `tailscaled.service`
+  unit enabled at boot. Node pending interactive authorization as `hydra`.
+- Verified tailnet on ASUS: `galaz92@gmail.com`, MagicDNS suffix
+  `taild490a1.ts.net`, MagicDNS enabled.
+- Verified network independence: the Pi is on Wi-Fi `Martin Router King`
+  (`wld0`, 192.168.68.68) and does not depend on the ASUS host.
+- Verified all six containers run `unless-stopped`, Docker is enabled at boot,
+  the nightly backup timer is enabled, and three encrypted backups exist.
+- Temperatures at idle 38.6 °C (SoC) with no undervoltage lines in the journal.
+- Railway credential preserved; zero authentication attempts spent (rate 0/100 h,
+  0/1000 d) while PKP PLK activation is pending.
+- Added the post-authorization procedure and power-swap runbook to
+  `DEPLOYMENT.md`. No new application features.
+
 ## 2026-11-25 — Phase 5.3: Obsidian product experience (frontend only)
 
 - Desktop shell: collapsible 288px sidebar with pinned and recent conversations,
