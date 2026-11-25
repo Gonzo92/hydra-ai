@@ -81,6 +81,7 @@ def _requeue(task: dict, message: str) -> None:
             "UPDATE task_queue SET status='failed', error=%s, updated_at=now() WHERE id=%s",
             (message[:800], task["id"]),
         )
+        _notify_owner(task, "task_failed", "Zadanie nie powiodlo sie", (task.get("title") or "Zadanie")[:120])
         return
     delay = min(60 * (2 ** (attempts - 1)), 3600)
     rollback = datetime.now(timezone.utc) + timedelta(seconds=delay)
@@ -116,6 +117,8 @@ async def process(task: dict) -> None:
         "UPDATE task_queue SET status='done', result=%s, error=NULL, updated_at=now() WHERE id=%s",
         (json.dumps(result), task["id"]),
     )
+    _notify_owner(task, "task_completed", "Zadanie zakonczone",
+                  (task.get("title") or "Zadanie")[:120])
 
 
 async def worker_loop() -> None:
@@ -131,3 +134,15 @@ async def worker_loop() -> None:
             raise
         except Exception:  # noqa: BLE001
             await asyncio.sleep(5)
+
+def _notify_owner(task: dict, kind: str, title: str, body: str) -> None:
+    """Best-effort, no inference. Never breaks the worker."""
+    owner = task.get("owner_id")
+    if not owner:
+        return
+    try:
+        from . import notify
+        notify.notify(str(owner), kind, title, body,
+                      url=f"/app/#tasks/{task['id']}", ref=str(task["id"]))
+    except Exception:  # noqa: BLE001
+        pass

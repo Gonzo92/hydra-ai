@@ -7,3 +7,4 @@ argon2-cffi>=23.1,<26
 itsdangerous>=2.2,<3
 cryptography>=43,<47
 fastembed>=0.4,<1
+pywebpush>=2.0,<3

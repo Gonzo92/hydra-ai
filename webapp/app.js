@@ -628,18 +628,6 @@ if ("serviceWorker" in navigator) {
 /* ---------- start ---------- */
 (async function start() {
   netState();
-  const ok = await checkSession();
-  if (ok) {
-    await boot();
-    const hash = (location.hash || "").replace("#", "");
-    if (hash === "chat") {
-      const data = await api("/assistant/api/conversations?limit=1");
-      if (data.conversations.length) await openConversation(data.conversations[0].id);
-      else setView("home");
-    } else {
-      setView(["home", "history", "tasks", "limits", "memory", "settings"].includes(hash) ? hash : "home");
-    }
-  }
 })();
 
 
@@ -920,3 +908,104 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener("scroll", fit);
   fit();
 }
+
+/* ================= Phase 5.5: passwordless onboarding ================= */
+
+function showOnboarding(enrollmentAllowed) {
+  $("#login").classList.add("hidden");
+  $("#shell").classList.add("hidden");
+  $("#onboarding").classList.remove("hidden");
+  const code = $("#onb-code");
+  if (code) code.style.display = enrollmentAllowed ? "none" : "block";
+  if (!enrollmentAllowed) {
+    const sub = $("#onb-sub");
+    if (sub) sub.textContent = "Podaj kod parowania od administratora lub z innego urządzenia.";
+  }
+  setTimeout(() => ($("#onb-name") || {}).focus?.(), 60);
+}
+
+async function doOnboarding() {
+  const name = ($("#onb-name")?.value || "").trim();
+  const code = ($("#onb-code")?.value || "").trim();
+  if (!code && name.length < 2) { $("#onb-err").textContent = "Wpisz imię albo kod parowania."; return; }
+  try {
+    const r = await api("/assistant/api/onboarding", { method: "POST", body: { display_name: name, code } });
+    if (!r.ok) throw new Error("onboarding failed");
+    $("#onboarding").classList.add("hidden");
+    showApp();
+    await boot();
+    setView("home");
+  } catch (err) {
+    $("#onb-err").textContent = "Nie udało się: " + String(err.message);
+  }
+}
+
+$("#onb-go")?.addEventListener("click", doOnboarding);
+$("#onb-code")?.addEventListener("keydown", (e) => { if (e.key === "Enter") doOnboarding(); });
+$("#onb-name")?.addEventListener("keydown", (e) => { if (e.key === "Enter") doOnboarding(); });
+$("#onb-admin")?.addEventListener("click", () => {
+  $("#onboarding").classList.add("hidden");
+  showLogin();
+});
+
+async function startFlow() {
+  try {
+    const st = await (await fetch("/assistant/api/onboarding/status", { credentials: "same-origin" })).json();
+    if (!st.needs_onboarding) {
+      showApp();
+      await boot();
+      const hash = (location.hash || "").replace("#", "");
+      if (hash === "chat") {
+        const data = await api("/assistant/api/conversations?limit=1");
+        if (data.conversations.length) await openConversation(data.conversations[0].id);
+        else setView("home");
+      } else {
+        setView(["home", "history", "tasks", "limits", "memory", "settings"].includes(hash) ? hash : "home");
+      }
+      return;
+    }
+    const s = await (await fetch("/admin/api/session", { credentials: "same-origin" })).json().catch(() => ({ authenticated: false }));
+    if (s.authenticated) { showApp(); await boot(); setView("home"); return; }
+    showOnboarding(st.enrollment_allowed !== false);
+  } catch {
+    showLogin();
+  }
+}
+
+const _origLoadSettings52 = loadSettings;
+loadSettings = async function () {
+  await _origLoadSettings52();
+  try {
+    const me = await api("/assistant/api/devices");
+    const host = document.querySelector("#view-settings .center");
+    if (!host || host.querySelector("#dev-block")) return;
+    const div = document.createElement("div");
+    div.id = "dev-block";
+    div.innerHTML = `<div class="section-label">Urządzenia</div>
+      ${(me.devices || []).map((d) => `<div class="row-item"><div class="row-main">
+        <div class="row-title">${esc(d.label || "urządzenie")}${d.revoked ? " · unieważnione" : ""}</div>
+        <div class="row-sub">${d.created_at ? new Date(d.created_at).toLocaleDateString("pl-PL") : ""}${d.last_seen ? " · ostatnio " + new Date(d.last_seen).toLocaleString("pl-PL") : ""}</div>
+      </div>${d.revoked ? "" : `<button class="pill" data-dev-revoke="${d.id}">Unieważnij</button>`}</div>`).join("")}
+      <div style="height:10px"></div>
+      <button class="pill" data-dev-pair="1">Sparuj inne urządzenie</button>
+      <div class="row-sub" id="pair-out" style="margin-top:8px"></div>`;
+    host.appendChild(div);
+  } catch { /* ignore */ }
+};
+
+document.addEventListener("click", async (e) => {
+  const rev = e.target.closest("[data-dev-revoke]");
+  if (rev) {
+    if (!confirm("Unieważnić to urządzenie? Będzie trzeba sparować je ponownie.")) return;
+    await api(`/assistant/api/devices/${rev.dataset.devRevoke}`, { method: "DELETE" });
+    return loadSettings();
+  }
+  const pair = e.target.closest("[data-dev-pair]");
+  if (pair) {
+    const r = await api("/assistant/api/devices/pair-code", { method: "POST" });
+    const out = $("#pair-out");
+    if (out) out.textContent = `Kod: ${r.code} — ważny ${r.expires_in_minutes} min. Wpisz go na nowym urządzeniu.`;
+  }
+});
+
+startFlow();

@@ -36,3 +36,31 @@ self.addEventListener("fetch", (event) => {
     caches.match(event.request).then((hit) => hit || fetch(event.request).catch(() => hit))
   );
 });
+/* ---------- Web Push ---------- */
+self.addEventListener("push", (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { title: "HYDRA", body: "" }; }
+  const title = data.title || "HYDRA";
+  const body = data.body || "";
+  event.waitUntil(self.registration.showNotification(title, {
+    body,
+    icon: "/app/icons/icon-192.png",
+    badge: "/app/icons/icon-192.png",
+    tag: data.id ? `hydra-${data.id}` : undefined,
+    data: { url: data.url || "/app/", id: data.id || null },
+    silent: false,
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/app/";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.includes("/app/")) { c.navigate(url); return c.focus(); }
+      }
+      return self.clients.openWindow(url);
+    })
+  );
+});

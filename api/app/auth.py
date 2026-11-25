@@ -8,6 +8,7 @@ from argon2.exceptions import VerificationError
 from fastapi import HTTPException, Request, Response
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
+from . import devices
 from .config import settings
 from .db import db
 
@@ -75,7 +76,8 @@ def _adopt_orphans(owner_id) -> None:
 
 
 def issue_session(response: Response, user: dict, secure: bool = False) -> None:
-    token = _serializer.dumps({"uid": str(user["id"]), "u": user["username"], "r": user["role"]})
+    token = _serializer.dumps({"uid": str(user["id"]), "u": user["username"], "r": user["role"],
+                               "sv": int(user.get("session_version") or 0)})
     response.set_cookie(
         COOKIE, token, max_age=SESSION_MAX_AGE, httponly=True, samesite="lax", path="/",
     )
@@ -100,23 +102,33 @@ def current_user(request: Request) -> dict | None:
     if not payload or not payload.get("uid"):
         return None
     row = db.fetch_one(
-        "SELECT id, username, display_name, role, enabled FROM users WHERE id = %s",
+        "SELECT id, username, display_name, role, enabled, session_version FROM users WHERE id = %s",
         (payload["uid"],),
     )
     if not row or not row.get("enabled"):
+        return None
+    if int(payload.get("sv") or 0) != int(row.get("session_version") or 0):
         return None
     return row
 
 
 def require_user(request: Request) -> dict:
+    """Password session first, then a valid device credential."""
     user = current_user(request)
-    if not user:
-        raise HTTPException(status_code=401, detail="authentication required")
-    return user
+    if user:
+        user["via"] = "session"
+        return user
+    device = devices.device_user(request)
+    if device:
+        return device
+    raise HTTPException(status_code=401, detail="authentication required")
 
 
 def require_admin(request: Request) -> dict:
-    user = require_user(request)
+    """Administrator access always requires the password session, never a device."""
+    user = current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="administrator password session required")
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="administrator role required")
     return user
@@ -172,3 +184,7 @@ def set_admin_password(password: str) -> None:
         "UPDATE users SET password_hash = %s WHERE role = 'admin'", (hash_password(password),)
     )
     db.set_config("admin_hash", hash_password(password))
+
+def bump_session_version(user_id) -> None:
+    """Invalidate every existing cookie for this account (password rotation, logout-all)."""
+    db.execute("UPDATE users SET session_version = session_version + 1 WHERE id = %s", (user_id,))

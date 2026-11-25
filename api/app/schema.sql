@@ -230,3 +230,52 @@ CREATE TABLE IF NOT EXISTS memory_runs (
 CREATE INDEX IF NOT EXISTS conversations_owner_idx ON conversations (owner_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS memories_owner_idx ON memories (owner_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS memories_category_idx ON memories (owner_id, category, status);
+-- Phase 5.4: sessions + push
+ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version integer NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id bigserial PRIMARY KEY,
+    owner_id uuid NOT NULL,
+    endpoint text NOT NULL UNIQUE,
+    p256dh text NOT NULL,
+    auth text NOT NULL,
+    user_agent text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_ok timestamptz,
+    failures integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS push_sub_owner_idx ON push_subscriptions (owner_id);
+CREATE TABLE IF NOT EXISTS notifications (
+    id bigserial PRIMARY KEY,
+    owner_id uuid NOT NULL,
+    kind text NOT NULL,
+    title text NOT NULL,
+    body text NOT NULL,
+    url text,
+    ref text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    read_at timestamptz,
+    delivered integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS notifications_owner_idx ON notifications (owner_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS notifications_dedupe_idx ON notifications (owner_id, kind, ref)
+    WHERE ref IS NOT NULL;
+-- Phase 5.5: passwordless device identity
+CREATE TABLE IF NOT EXISTS devices (
+    id uuid PRIMARY KEY,
+    owner_id uuid NOT NULL,
+    token_hash text NOT NULL UNIQUE,
+    label text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_seen timestamptz,
+    revoked boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS devices_owner_idx ON devices (owner_id);
+
+CREATE TABLE IF NOT EXISTS pairing_codes (
+    code text PRIMARY KEY,
+    owner_id uuid,
+    role text NOT NULL DEFAULT 'user',
+    created_by uuid,
+    expires_at timestamptz NOT NULL,
+    used_at timestamptz
+);

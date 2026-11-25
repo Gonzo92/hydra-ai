@@ -17,6 +17,34 @@
 <body>
   <div class="offline" id="offline">offline · ostatni stan z pamięci</div>
 
+  <div class="login hidden" id="onboarding">
+    <div class="login-card">
+      <div class="sphere" style="width:190px">
+        <svg viewBox="0 0 200 200" aria-hidden="true">
+          <g fill="none" stroke="#e9ecef" stroke-width="0.7" opacity="0.7">
+            <circle cx="100" cy="100" r="66" class="ring"/>
+            <ellipse cx="100" cy="100" rx="66" ry="24" class="ring slow"/>
+            <ellipse cx="100" cy="100" rx="24" ry="66" class="ring fast"/>
+          </g>
+          <circle cx="100" cy="100" r="3.4" fill="#e9ecef"/>
+        </svg>
+      </div>
+      <h1>HYDRA</h1>
+      <p id="onb-sub">Jak mam się do Ciebie zwracać?</p>
+      <input type="text" id="onb-name" placeholder="Twoje imię" autocomplete="given-name" maxlength="40" />
+      <div style="height:10px"></div>
+      <input type="text" id="onb-code" placeholder="Kod parowania (opcjonalnie)" autocomplete="one-time-code" maxlength="12" style="display:none" />
+      <div style="height:12px"></div>
+      <button class="pill solid" id="onb-go" style="width:100%;justify-content:center">Zaczynamy</button>
+      <div class="err" id="onb-err"></div>
+      <div class="row-sub" style="margin-top:18px;line-height:1.6">
+        Twoja pamięć, rozmowy i preferencje zostają na tym Raspberry Pi.
+        Do modeli wysyłany jest tylko wybrany fragment kontekstu.
+      </div>
+      <div style="height:14px"></div>
+      <button class="row-sub" id="onb-admin" style="text-decoration:underline">Panel administratora</button>
+    </div>
+  </div>
   <div class="login" id="login">
     <form class="login-card" id="login-form">
       <div class="sphere" style="width:180px">

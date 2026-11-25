@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
-from . import auth, embeddings, orchestrator, quota, reporting
+from . import auth, devices, embeddings, notify, orchestrator, quota, reporting
 from .db import db
 
 router = APIRouter(prefix="/assistant/api", tags=["assistant"])
@@ -1190,6 +1191,182 @@ async def consolidation_loop(interval_seconds: int = 1800) -> None:
         import asyncio as _a
         await _a.sleep(interval_seconds)
 
+@router.get("/push/key")
+async def push_key(request: Request):
+    _uid(request)
+    return {"public_key": notify.public_key(), "available": notify.available(),
+            "kinds": notify.KINDS, "prefs": notify._prefs(_uid(request))}
+
+
+@router.post("/push/subscribe")
+async def push_subscribe(request: Request, payload: dict = Body(...)):
+    owner = _uid(request)
+    ok = notify.add_subscription(owner, payload, request.headers.get("user-agent"))
+    if not ok:
+        raise HTTPException(status_code=400, detail="invalid subscription")
+    return {"ok": True}
+
+
+@router.delete("/push/subscribe")
+async def push_unsubscribe(request: Request, payload: dict = Body(default={})):
+    owner = _uid(request)
+    if payload.get("endpoint"):
+        notify.remove_subscription(owner, str(payload["endpoint"]))
+    return {"ok": True}
+
+
+@router.get("/notifications")
+async def notifications(request: Request, limit: int = 50):
+    owner = _uid(request)
+    rows = db.fetch_all(
+        "SELECT id, kind, title, body, url, created_at, read_at, delivered FROM notifications "
+        "WHERE owner_id = %s ORDER BY created_at DESC LIMIT %s", (owner, max(1, min(limit, 200))))
+    for r in rows:
+        r["created_at"] = r["created_at"].isoformat()
+        r["read_at"] = r["read_at"].isoformat() if r["read_at"] else None
+    unread = db.fetch_one("SELECT count(*) AS n FROM notifications WHERE owner_id = %s AND read_at IS NULL",
+                          (owner,))
+    return {"notifications": rows, "unread": int(unread["n"]) if unread else 0}
+
+
+@router.post("/notifications/read")
+async def notifications_read(request: Request, payload: dict = Body(default={})):
+    owner = _uid(request)
+    if payload.get("id"):
+        db.execute("UPDATE notifications SET read_at = now() WHERE owner_id = %s AND id = %s",
+                   (owner, int(payload["id"])))
+    else:
+        db.execute("UPDATE notifications SET read_at = now() WHERE owner_id = %s AND read_at IS NULL", (owner,))
+    return {"ok": True}
+
+
+@router.post("/notifications/test")
+async def notifications_test(request: Request):
+    owner = _uid(request)
+    res = notify.notify(owner, "task_completed", "HYDRA test", "To jest testowe powiadomienie.", url="/app/#tasks")
+    return res
+
+# ------------------------------------------------------------------ onboarding
+
+
+@router.get("/onboarding/status")
+async def onboarding_status(request: Request):
+    user = auth.current_user(request) or devices.device_user(request)
+    if user:
+        return {"needs_onboarding": False, "role": user["role"]}
+    return {"needs_onboarding": True, "enrollment_allowed": devices.enrollment_allowed(request)}
+
+
+@router.post("/onboarding")
+async def onboarding(request: Request, response: Response, payload: dict = Body(...)):
+    """Create a standard-user profile + device, or attach this device via a code."""
+    name = " ".join(str(payload.get("display_name") or "").split())[:40]
+    code = str(payload.get("code") or "").strip()
+    secure = request.headers.get("x-forwarded-proto", "") == "https"
+    label = (request.headers.get("user-agent") or "device")[:80]
+
+    if code:
+        row = devices.redeem_pairing_code(code)
+        if not row:
+            raise HTTPException(status_code=400, detail="invalid_or_expired_code")
+        if row["owner_id"]:
+            owner_id = str(row["owner_id"])
+        else:
+            owner_id = _new_profile(name or "Uzytkownik", role="user")
+        device_id, token = devices.create_device(owner_id, label)
+        devices.issue(response, device_id, token, secure=secure)
+        user = db.fetch_one("SELECT username, display_name, role FROM users WHERE id = %s", (owner_id,))
+        return {"ok": True, "user": user, "device_id": device_id}
+
+    if not devices.enrollment_allowed(request):
+        raise HTTPException(status_code=403, detail={
+            "error": "onboarding_requires_code",
+            "detail": "Nowe profile można tworzyć tylko w sieci domowej lub z kodem parowania.",
+        })
+    if not name:
+        raise HTTPException(status_code=400, detail="display_name_required")
+    owner_id = _new_profile(name, role="user")
+    device_id, token = devices.create_device(owner_id, label)
+    devices.issue(response, device_id, token, secure=secure)
+    return {"ok": True, "user": {"username": owner_id[:8], "display_name": name, "role": "user"},
+            "device_id": device_id}
+
+
+def _new_profile(display_name: str, role: str = "user") -> str:
+    uid = uuid.uuid4()
+    base = re.sub(r"[^a-z0-9]+", "-", display_name.lower()).strip("-")[:20] or "user"
+    username = f"{base}-{str(uid)[:6]}"
+    db.execute(
+        "INSERT INTO users (id, username, display_name, password_hash, role) VALUES (%s,%s,%s,%s,%s)",
+        (uid, username, display_name[:60], auth.hash_password(secrets.token_urlsafe(32)), role))
+    for key, value in (("memory_enabled", True), ("auto_extract", True), ("language", "pl")):
+        db.execute(
+            "INSERT INTO user_preferences (owner_id, key, value) VALUES (%s,%s,%s) "
+            "ON CONFLICT (owner_id, key) DO NOTHING", (uid, key, json.dumps(value)))
+    return str(uid)
+
+
+@router.get("/devices")
+async def my_devices(request: Request):
+    user = auth.require_user(request)
+    return {"devices": devices.list_devices(str(user["id"])), "current_via": user.get("via")}
+
+
+@router.post("/devices/pair-code")
+async def pair_code(request: Request):
+    user = auth.require_user(request)
+    code = devices.new_pairing_code(str(user["id"]), role=user["role"])
+    return {"code": code, "expires_in_minutes": 10}
+
+
+@router.delete("/devices/{device_id}")
+async def revoke_device(device_id: str, request: Request):
+    user = auth.require_user(request)
+    if not devices.revoke(str(user["id"]), device_id):
+        raise HTTPException(status_code=404, detail="device not found")
+    return {"ok": True}
+
+
+@router.patch("/me/profile")
+async def patch_profile(request: Request, payload: dict = Body(...)):
+    user = auth.require_user(request)
+    if "display_name" in payload:
+        name = " ".join(str(payload["display_name"] or "").split())[:60]
+        if not name:
+            raise HTTPException(status_code=400, detail="display_name_required")
+        db.execute("UPDATE users SET display_name = %s WHERE id = %s", (name, user["id"]))
+    return {"ok": True}
+
+
+@router.get("/me/export")
+async def export_me(request: Request):
+    user = auth.require_user(request)
+    owner = str(user["id"])
+    convs = db.fetch_all("SELECT id, title, updated_at FROM conversations WHERE owner_id = %s", (owner,))
+    mems = db.fetch_all("SELECT category, label, value, origin, confidence FROM memories WHERE owner_id = %s", (owner,))
+    prefs = _prefs(owner)
+    for c in convs:
+        c["id"] = str(c["id"]); c["updated_at"] = c["updated_at"].isoformat()
+    return {"profile": {"display_name": user.get("display_name"), "role": user["role"]},
+            "conversations": convs, "memories": mems, "preferences": prefs}
+
+
+@router.delete("/me/profile")
+async def delete_profile(request: Request):
+    user = auth.require_user(request)
+    if user.get("via") == "session" and user["role"] == "admin":
+        raise HTTPException(status_code=400, detail="administrator profile cannot be deleted here")
+    owner = str(user["id"])
+    db.execute("DELETE FROM devices WHERE owner_id = %s", (owner,))
+    db.execute("DELETE FROM memories WHERE owner_id = %s", (owner,))
+    db.execute("DELETE FROM conversations WHERE owner_id = %s", (owner,))
+    db.execute("DELETE FROM task_queue WHERE owner_id = %s", (owner,))
+    db.execute("DELETE FROM notifications WHERE owner_id = %s", (owner,))
+    db.execute("DELETE FROM push_subscriptions WHERE owner_id = %s", (owner,))
+    db.execute("DELETE FROM user_preferences WHERE owner_id = %s", (owner,))
+    db.execute("DELETE FROM users WHERE id = %s", (owner,))
+    return {"ok": True}
+
 # ------------------------------------------------------------------ users (admin)
 
 
@@ -1280,4 +1457,5 @@ async def change_own_password(request: Request, payload: dict = Body(...)):
         raise HTTPException(status_code=400, detail="new password must be at least 10 characters")
     db.execute("UPDATE users SET password_hash = %s WHERE id = %s",
                (auth.hash_password(new), user["id"]))
-    return {"ok": True}
+    auth.bump_session_version(user["id"])
+    return {"ok": True, "relogin": True}
