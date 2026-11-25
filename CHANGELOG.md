@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-11-25
+
+- Verified automatic startup after a real power cycle: systemd reached
+  `multi-user.target` in 3.9 s, every container returned with `restarts=0`,
+  `/health` was `ok` and the request ledger still held 13 rows.
+- Documented the RTC/NTP clock-skew artifact that makes Docker print an inflated
+  container uptime right after boot.
+- Added a nightly encrypted backup timer (systemd) and disabled n8n template and
+  telemetry fetches to stop DNS noise in its logs.
+
 ## 2026-11-24 — initial deployment
 
 - Discovered the Pi at 192.168.68.68 (`omarchy.local`, Pi 5 rev 1.1, 8 GB).

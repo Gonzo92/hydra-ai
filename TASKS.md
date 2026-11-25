@@ -22,10 +22,10 @@
 
 ## Next
 
-- [ ] Reboot test (autostart of the whole stack) — needs a maintenance window
+- [x] Reboot test — PASS on 2026-11-25: systemd 12 s, all containers auto-started, data intact (RTC skew noted in TEST_REPORT)
 - [ ] Add verified free providers: Groq, Cerebras, Gemini, Mistral, OpenRouter `:free`, SambaNova, Cloudflare
 - [ ] Decide on commercial-use policy for Pollinations (unknown terms)
-- [ ] Import and activate n8n workflows (provider monitor, quota manager, dispatcher, daily report)
+- [ ] Import and activate n8n workflows (stub ships; activation is an operator decision) (provider monitor, quota manager, dispatcher, daily report)
 - [ ] Research engine + market scanner workflows, with untrusted-content handling
 - [ ] Optional: join the tailnet for phone/laptop access
 - [ ] Optional: migrate storage from SD to NVMe

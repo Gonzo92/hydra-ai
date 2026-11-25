@@ -61,11 +61,17 @@ Creates `backups/hydra-<UTC>.tar.gz.enc` (AES-256, key in
 `secrets/backup.key`), keeps 7 days. **Copy `secrets/backup.key` off-device** —
 without it the archive is unrecoverable.
 
-Nightly automation (optional):
+Nightly automation (installed by default on this host):
 
 ```bash
-( crontab -l 2>/dev/null; echo "15 3 * * * cd /opt/hydra && bash scripts/backup.sh >> backups/backup.log 2>&1" ) | crontab -
+sudo bash scripts/install-timers.sh      # install + enable + run once
+systemctl list-timers hydra-backup.timer
+journalctl -u hydra-backup.service -n 20
 ```
+
+Schedule: `03:15` local with a randomised 10-minute delay, `Persistent=true` so a
+missed run (powered off) fires after boot. Runs as `gonzo` with `Nice=10` and
+idle I/O priority.
 
 ## Restore
 

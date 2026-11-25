@@ -29,7 +29,7 @@ Evidence below is copied from command output during this deployment.
 | 20 | SSH hardening | PASS | password auth disabled, root login disabled, fresh session with key only still works |
 | 21 | n8n integration | PASS | `http://192.168.68.68:5678/` → `200`; workflows ship inactive |
 | 22 | Resource consumption | PASS | RAM `2690 MB / 7940 MB` used, disk `9.5 GB / 30 GB` (33%), load `0.73`, temp `30.9 °C` at idle |
-| 23 | Autostart after reboot | **PENDING** | requires a reboot; scheduled only with operator approval |
+| 23 | Autostart after reboot | PASS | power-cycled Pi: `systemd` startup 12.053 s, all six containers came back with `restarts=0`, `/health` ok, `request_log` still 13 rows. Caveat: the RTC was stale at boot (Docker recorded `StartedAt` 04:32Z, then NTP corrected the clock to 17:38Z), so Docker's relative "Up 13 hours" display is misleading — see note below. |
 
 ## Explicitly not claimed
 
@@ -42,6 +42,14 @@ Evidence below is copied from command output during this deployment.
   remaining quota.
 - Only two providers are verified free. The other eleven are integrated but
   blocked until pricing is confirmed from official documentation.
+
+## Clock skew at boot (observed 2026-11-25)
+
+The Pi''s RTC reported a time roughly 13 hours behind reality after the power cycle.
+Containers started while the clock was wrong, so `docker compose ps` shows an inflated
+relative uptime until they are recreated. `timedatectl` shows NTP active and the clock
+synchronised; this is a cosmetic reporting artifact, not a service failure. To normalise the
+display: `docker compose up -d --force-recreate`.
 
 ## Notes on methodology
 
