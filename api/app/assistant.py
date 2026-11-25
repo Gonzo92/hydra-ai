@@ -832,7 +832,9 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
                         full.append(delta)
                         yield f"data: {json.dumps({'type': 'chunk', 'text': delta}, ensure_ascii=False)}\n\n".encode()
                     if obj.get("hydra"):
-                        final = obj["hydra"]
+                        final.update(obj["hydra"])
+                    if obj.get("model") and not final.get("model"):
+                        final["model"] = obj.get("model")
                     if obj.get("usage"):
                         final["tokens"] = obj["usage"].get("total_tokens")
             content = "".join(full).strip()

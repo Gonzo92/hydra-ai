@@ -535,6 +535,11 @@ async def stream(payload: dict, alias: str, client_name: str, request_id: str,
             usage: dict = {}
             try:
                 capture_quota(chosen.provider.id, response.headers)
+                # Announce the free route that actually serves this stream.
+                yield (b'data: ' + json.dumps({
+                    "hydra": {"provider": chosen.provider.id, "model": chosen.model.id,
+                              "alias": f"hydra-{alias}", "zero_cost": True},
+                }).encode() + b'\n\n')
                 async for chunk in response.aiter_bytes():
                     yield chunk
                     for line in chunk.split(b"\n"):

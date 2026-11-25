@@ -2,7 +2,7 @@
 set -uo pipefail
 cd /opt/hydra
 set -a; . ./.env; set +a
-BASE=http://127.0.0.1:8080
+BASE=http://192.168.68.68:8080
 pass=0; fail=0
 ck() { if [ "$2" = "$3" ]; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1 (got '$2' want '$3')"; fail=$((fail+1)); fi; }
 A=/tmp/ona.cookies; B=/tmp/onb.cookies; C=/tmp/onc.cookies; AD=/tmp/ona_admin.cookies

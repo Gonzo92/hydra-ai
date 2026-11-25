@@ -135,8 +135,13 @@ def enrollment_allowed(request: Request) -> bool:
         ip = ipaddress.ip_address(client_ip(request))
     except Exception:  # noqa: BLE001
         return False
+    if ip in ipaddress.ip_network("100.64.0.0/10"):
+        # Tailscale CGNAT is not a household LAN: onboarding there needs a code.
+        return False
     if ip.is_loopback:
-        return True
+        # tailscale serve connects to nginx from loopback; loopback is never a
+        # household LAN, so onboarding there always requires a pairing code.
+        return False
     if not ip.is_private:
         return False
     # Docker bridge ranges are never a user household network.
