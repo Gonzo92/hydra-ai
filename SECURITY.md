@@ -12,7 +12,7 @@
 | Read-only scope | `HYDRA_USAGE_KEY` can only read `/v1/usage`; it cannot run inference or reach `/admin/api/*` |
 | TLS | self-signed certificate on 8443 (SAN `192.168.68.68`, `omarchy.local`); 8080 remains plain HTTP for LAN convenience |
 | Provider secrets | Fernet-encrypted in Postgres with `HYDRA_SECRET_KEY`; never serialised to the browser (masked preview only) |
-| Secrets on disk | `.env` 0600, `secrets/` 0700, both excluded from git |
+| Secrets on disk | `.env` 0600, `secrets/` 0700, `certs/` 0700 with key 0600; all excluded from git (gitignore enforced) |
 | Transport | LAN-only plain HTTP today; SSH tunnels or Tailscale recommended off-LAN |
 | Input handling | request bodies validated; provider errors truncated and stored, never executed |
 | Untrusted content | provider/web text is data only; no shell interpolation anywhere in the request path |
