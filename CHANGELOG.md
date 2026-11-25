@@ -9,6 +9,9 @@
   container uptime right after boot.
 - Added a nightly encrypted backup timer (systemd) and disabled n8n template and
   telemetry fetches to stop DNS noise in its logs.
+- Fixed `/admin/api/usage` returning 500: a leftover `ORDER BY ... window`
+  survived the reserved-word rename and now uses `window_kind`. All eleven admin
+  endpoints returned 200 in the post-reboot smoke test.
 
 ## 2026-11-24 — initial deployment
 

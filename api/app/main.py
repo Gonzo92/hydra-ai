@@ -375,7 +375,7 @@ async def usage(request: Request):
         "SELECT date_trunc('hour', ts) AS hour, count(*) AS requests, coalesce(sum(total_tokens),0) AS tokens "
         "FROM request_log WHERE ts > now() - interval '24 hours' GROUP BY 1 ORDER BY 1"
     )
-    quota = db.fetch_all("SELECT * FROM quota_window ORDER BY provider_id, window")
+    quota = db.fetch_all("SELECT * FROM quota_window ORDER BY provider_id, window_kind")
     for row in hourly:
         row["hour"] = row["hour"].isoformat()
     for row in quota:
