@@ -205,6 +205,8 @@ ALTER TABLE memories ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'expl
 ALTER TABLE memories ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';
 ALTER TABLE memories ADD COLUMN IF NOT EXISTS superseded_by bigint;
 ALTER TABLE memories ADD COLUMN IF NOT EXISTS relevance integer NOT NULL DEFAULT 50;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS embedding jsonb;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS embedding_model text;
 ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS owner_id uuid;
 ALTER TABLE request_log ADD COLUMN IF NOT EXISTS user_id uuid;
 

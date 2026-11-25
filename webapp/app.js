@@ -79,7 +79,7 @@ $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("#login-err").textContent = "";
   try {
-    await api("/admin/api/login", { method: "POST", body: { username: $("#username").value || "admin", password: $("#password").value } });
+    await api("/admin/api/login", { method: "POST", body: { username: ($("#username") ? $("#username").value : "admin") || "admin", password: $("#password").value } });
     $("#password").value = "";
     showApp();
     await boot();
@@ -809,3 +809,43 @@ document.addEventListener("click", (e) => {
   if (btn.dataset.action === "users") usersSheet();
   if (btn.dataset.action === "context") $("#btn-context")?.click();
 });
+
+/* ================= Phase 5.2: embeddings + LLM extraction ================= */
+
+document.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-memact]");
+  if (!btn) return;
+  if (btn.dataset.memact === "reembed") {
+    btn.disabled = true;
+    try {
+      const r = await api("/assistant/api/memories/reembed", { method: "POST", body: { limit: 100 } });
+      toast(`Zaindeksowano ${r.embedded} rekordów (${r.model || "model"})`);
+    } catch (err) { toast(String(err.message)); }
+    btn.disabled = false;
+    return renderMemory();
+  }
+});
+
+const _origRenderMemory = renderMemory;
+renderMemory = async function () {
+  await _origRenderMemory();
+  try {
+    const st = await api("/assistant/api/embeddings/status");
+    const host = document.querySelector("#mem-list .actions");
+    if (host && !host.querySelector("[data-emb]")) {
+      const chip = document.createElement("span");
+      chip.dataset.emb = "1";
+      chip.className = "row-sub";
+      chip.style.marginLeft = "4px";
+      chip.textContent = st.status === "ready" ? "embeddings: aktywne" : `embeddings: ${st.status}`;
+      host.appendChild(chip);
+      if (st.status === "ready") {
+        const b = document.createElement("button");
+        b.className = "pill";
+        b.dataset.memact = "reembed";
+        b.textContent = "indeksuj";
+        host.appendChild(b);
+      }
+    }
+  } catch { /* ignore */ }
+};

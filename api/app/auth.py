@@ -74,7 +74,7 @@ def _adopt_orphans(owner_id) -> None:
 # ------------------------------------------------------------------ sessions
 
 
-def issue_session(response: Response, user: dict) -> None:
+def issue_session(response: Response, user: dict, secure: bool = False) -> None:
     token = _serializer.dumps({"uid": str(user["id"]), "u": user["username"], "r": user["role"]})
     response.set_cookie(
         COOKIE, token, max_age=SESSION_MAX_AGE, httponly=True, samesite="lax", path="/",

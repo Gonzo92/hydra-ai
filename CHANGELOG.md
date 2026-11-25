@@ -1,5 +1,30 @@
 # CHANGELOG
 
+## 2026-11-25 — Phase 5.2: local semantic memory
+
+- **Local embeddings** with `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`
+  via fastembed/ONNX (384 dims, Polish + English). No external embedding API.
+  Stored as `jsonb` in the existing `memories` table; similarity is computed in
+  the API process, so **PostgreSQL was not migrated and its image was not
+  replaced** (no pgvector extension is available in `postgres:16-alpine`).
+- **Hybrid retrieval**: FTS + cosine similarity + project + relevance, with FTS as
+  a hard fallback when the model is unavailable. Bounded context is unchanged.
+- **Benchmark** (real, on the Pi, `scripts/embed_bench.py`): 5/6 hit@1 and 6/6
+  hit@3 versus 2/6 for keyword overlap; 20 ms/doc, 15 ms/query, +638 MB RSS.
+- **Optional LLM extraction**: `llm_extract` preference (default **off**), one
+  bounded call through the gateway, JSON validated, secrets rejected, max 4
+  memories, heuristics still run when quotas are unavailable.
+- **Incremental consolidation scheduler** inside the API process (no new service,
+  no worker): every 30 min, per user with `auto_extract`, only rows updated since
+  the last `memory_runs` checkpoint, bounded to 200 rows, no inference.
+- **Auth investigation**: cookie is `HttpOnly; SameSite=lax; Max-Age=12h` and now
+  `Secure` when served over HTTPS (X-Forwarded-Proto). Session reuse across new
+  TCP connections verified. Login form guards a missing `#username` field, which
+  is the likely cause of stale-PWA login failures; service-worker cache bumped to
+  `v2` so old shells are evicted.
+- Fixed `docker compose build` failing because build containers had no DNS:
+  the image is built with `docker build --network=host -t hydra-api:local ./api`.
+
 ## 2026-11-25 — Phase 5.1: multi-user + local memory
 
 - **Multi-user auth**: `users` table (uuid, username, argon2 hash, role

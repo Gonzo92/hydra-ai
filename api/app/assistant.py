@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from . import auth, orchestrator, quota, reporting
+from . import auth, embeddings, orchestrator, quota, reporting
 from .db import db
 
 router = APIRouter(prefix="/assistant/api", tags=["assistant"])
@@ -114,34 +114,80 @@ def _pref(owner: str, key: str, default=None):
     return _prefs(owner).get(key, default)
 
 
+
+def _hybrid_ids(owner: str, query: str, limit: int = 50) -> list[int]:
+    """Ordered ids for a free-text query: FTS union local-embedding similarity."""
+    scores: dict[int, float] = {}
+    for r in db.fetch_all(
+        "SELECT id FROM memories WHERE owner_id = %s AND status = 'active' "
+        "AND to_tsvector('simple', coalesce(label,'') || ' ' || value) @@ plainto_tsquery('simple', %s) "
+        "LIMIT 100", (owner, query)):
+        scores[r["id"]] = scores.get(r["id"], 0) + 0.45
+    qv = embeddings.embed(query)
+    if qv:
+        for r in db.fetch_all(
+            "SELECT id, embedding FROM memories WHERE owner_id = %s AND status = 'active' "
+            "AND embedding IS NOT NULL ORDER BY updated_at DESC LIMIT 500", (owner,)):
+            sim = embeddings.cosine(qv, r["embedding"])
+            if sim >= 0.28:
+                scores[r["id"]] = scores.get(r["id"], 0) + 0.55 * sim
+    return [mid for mid, _ in sorted(scores.items(), key=lambda kv: kv[1], reverse=True)[:limit]]
+_MEM_COLS = ("id, category, label, value, project, confidence, origin, relevance, status, "
+             "source_conversation")
+
+
 def _memories_for(owner: str, query: str = "", limit: int = 6, project: str | None = None) -> list[dict]:
+    """Hybrid retrieval: FTS + local embeddings, project and relevance as signals.
+
+    Embeddings are best-effort: when the model is unavailable this is exactly the
+    Phase 5.1 FTS behaviour.
+    """
     if str(_pref(owner, "memory_enabled", True)) == "false":
         return []
-    if project:
-        rows = db.fetch_all(
-            "SELECT id, category, label, value, project, confidence, origin, relevance, status, "
-            "source_conversation FROM memories WHERE owner_id = %s AND status = 'active' AND enabled "
-            "AND project = %s ORDER BY relevance DESC, updated_at DESC LIMIT %s",
-            (owner, project, limit),
-        )
-        if rows:
-            return rows
+
+    scores: dict[int, float] = {}
+    rows: dict[int, dict] = {}
+
     if query:
-        rows = db.fetch_all(
-            "SELECT id, category, label, value, project, confidence, origin, relevance, status, "
-            "source_conversation FROM memories WHERE owner_id = %s AND status = 'active' AND enabled "
+        for r in db.fetch_all(
+            f"SELECT {_MEM_COLS} FROM memories WHERE owner_id = %s AND status = 'active' AND enabled "
             "AND to_tsvector('simple', coalesce(label,'') || ' ' || value) @@ plainto_tsquery('simple', %s) "
-            "ORDER BY relevance DESC, updated_at DESC LIMIT %s",
-            (owner, query, limit),
-        )
-        if rows:
-            return rows
-    return db.fetch_all(
-        "SELECT id, category, label, value, project, confidence, origin, relevance, status, "
-        "source_conversation FROM memories WHERE owner_id = %s AND status = 'active' AND enabled "
-        "ORDER BY relevance DESC, updated_at DESC LIMIT %s",
-        (owner, limit),
-    )
+            "ORDER BY relevance DESC LIMIT 50",
+            (owner, query),
+        ):
+            rows[r["id"]] = r
+            scores[r["id"]] = scores.get(r["id"], 0) + 0.45
+
+        qv = embeddings.embed(query)
+        if qv:
+            for r in db.fetch_all(
+                f"SELECT {_MEM_COLS}, embedding FROM memories WHERE owner_id = %s AND status = 'active' "
+                "AND enabled AND embedding IS NOT NULL ORDER BY updated_at DESC LIMIT 500",
+                (owner,),
+            ):
+                sim = embeddings.cosine(qv, r.pop("embedding"))
+                if sim >= 0.28:
+                    rows.setdefault(r["id"], r)
+                    scores[r["id"]] = scores.get(r["id"], 0) + 0.55 * sim
+
+    if project:
+        for r in db.fetch_all(
+            f"SELECT {_MEM_COLS} FROM memories WHERE owner_id = %s AND status = 'active' AND enabled "
+            "AND project = %s LIMIT 50", (owner, project)):
+            rows.setdefault(r["id"], r)
+            scores[r["id"]] = scores.get(r["id"], 0) + 0.2
+
+    if not scores:
+        for r in db.fetch_all(
+            f"SELECT {_MEM_COLS} FROM memories WHERE owner_id = %s AND status = 'active' AND enabled "
+            "ORDER BY relevance DESC, updated_at DESC LIMIT %s", (owner, limit)):
+            rows.setdefault(r["id"], r)
+            scores[r["id"]] = 0.1
+
+    for mid, r in rows.items():
+        scores[mid] += (r.get("relevance") or 0) / 1000.0
+    ordered = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)[:limit]
+    return [rows[mid] for mid, _ in ordered]
 
 
 def _build_context(conv: dict, user_text: str, owner: str) -> tuple[list[dict], list[dict]]:
@@ -200,12 +246,15 @@ def _save_memory(owner: str, *, value: str, category: str = "semantic", label: s
         db.execute("UPDATE memories SET updated_at = now(), relevance = greatest(relevance, %s) WHERE id = %s",
                    (relevance, dup["id"]))
         return int(dup["id"])
+    vec = embeddings.embed(value)
     row = db.fetch_one(
         "INSERT INTO memories (owner_id, label, value, category, project, origin, confidence, "
-        "source_conversation, source_message, relevance, kind) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+        "source_conversation, source_message, relevance, kind, embedding, embedding_model) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
         (owner, label[:80], value[:2000], cat, project, origin, confidence,
-         source_conversation, source_message, relevance, origin),
+         source_conversation, source_message, relevance, origin,
+         json.dumps(vec) if vec else None,
+         embeddings.status().get("model") if vec else None),
     )
     return int(row["id"])
 
@@ -635,16 +684,17 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
             "temporary": bool(conv.get("temporary")),
         }
 
-    def after(res: dict) -> None:
+    async def after(res: dict) -> None:
         if not conv.get("temporary"):
             extract_heuristic(owner, conv, text, res.get("content") or "", user_mid)
+            await extract_llm(owner, conv, text, res.get("content") or "")
 
     if not stream:
         if _wants_tools(text):
             result = await _tool_loop(owner, conv, messages, model, text, user_mid)
         else:
             result = await _plain(owner, conv, messages, model, priority, text, user_mid)
-        after(result)
+        await after(result)
         return {**result, "context_memories": done_payload(result)["context_memories"]}
 
     async def gen():
@@ -653,7 +703,7 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
         try:
             if _wants_tools(text):
                 result = await _tool_loop(owner, conv, messages, model, text, user_mid)
-                after(result)
+                await after(result)
                 yield f"data: {json.dumps({'type': 'message', 'content': result['content']}, ensure_ascii=False)}\n\n".encode()
                 yield f"data: {json.dumps(done_payload(result), ensure_ascii=False)}\n\n".encode()
                 return
@@ -806,12 +856,18 @@ async def list_memories(request: Request, q: str = "", category: str = "", proje
     if project:
         clauses.append("project = %s"); params.append(project)
     if q:
-        clauses.append("to_tsvector('simple', coalesce(label,'') || ' ' || value) @@ plainto_tsquery('simple', %s)")
-        params.append(q)
-    rows = db.fetch_all(
-        f"SELECT * FROM memories WHERE {' AND '.join(clauses)} ORDER BY relevance DESC, updated_at DESC LIMIT 200",
-        params,
-    )
+        ids = _hybrid_ids(owner, q, 100)
+        if not ids:
+            return {"memories": [], "categories": list(CATEGORIES)}
+        params.append(ids)
+        rows = db.fetch_all(
+            f"SELECT * FROM memories WHERE {' AND '.join(clauses)} AND id = ANY(%s) LIMIT 200", params)
+        order = {mid: i for i, mid in enumerate(ids)}
+        rows.sort(key=lambda r: order.get(r["id"], 1_000))
+    else:
+        rows = db.fetch_all(
+            f"SELECT * FROM memories WHERE {' AND '.join(clauses)} "
+            "ORDER BY relevance DESC, updated_at DESC LIMIT 200", params)
     for r in rows:
         for k in ("created_at", "updated_at"):
             if r.get(k):
@@ -1027,6 +1083,112 @@ async def workflows(request: Request):
     _uid(request)
     return _tool_workflows("", {})
 
+
+@router.post("/memories/reembed")
+async def reembed(request: Request, payload: dict = Body(default={})):
+    """Backfill embeddings for memories created before Phase 5.2 (bounded)."""
+    owner = _uid(request)
+    if not embeddings.available():
+        raise HTTPException(status_code=503, detail={
+            "error": "embeddings_unavailable", "status": embeddings.status()})
+    limit = max(1, min(int(payload.get("limit") or 100), 300))
+    rows = db.fetch_all(
+        "SELECT id, value FROM memories WHERE owner_id = %s AND status = 'active' AND embedding IS NULL "
+        "ORDER BY id LIMIT %s", (owner, limit))
+    done = 0
+    for r in rows:
+        vec = embeddings.embed(r["value"])
+        if vec:
+            db.execute("UPDATE memories SET embedding = %s, embedding_model = %s WHERE id = %s",
+                       (json.dumps(vec), embeddings.status().get("model"), r["id"]))
+            done += 1
+    return {"embedded": done, "remaining_hint": max(0, len(rows) - done), "model": embeddings.status().get("model")}
+
+
+@router.get("/embeddings/status")
+async def embeddings_status(request: Request):
+    _uid(request)
+    return embeddings.status()
+
+
+async def extract_llm(owner: str, conv: dict, user_text: str, assistant_text: str) -> list[int]:
+    """Optional, opt-in extraction through the gateway. One bounded call, no loops."""
+    if conv.get("temporary") or str(_pref(owner, "llm_extract", False)) != "True":
+        return []
+    prompt = (
+        "Extract durable facts from this conversation turn. Return STRICT JSON: "
+        '{"memories":[{"category":"episodic|semantic|behavioral|decision|project|procedural",'
+        '"value":"...","label":"...","project":"... or null","confidence":0.0-1.0,'
+        '"rationale":"... or null"}]} . Only durable facts about the user, their projects, '
+        "decisions with rationale, constraints, rejected alternatives, established methods. "
+        "Never include secrets, passwords, keys or tokens. Max 4 items. If nothing durable, "
+        'return {"memories":[]}.\n\nUSER:\n' + user_text[:3000] + "\n\nASSISTANT:\n" + assistant_text[:2000]
+    )
+    try:
+        data = await orchestrator.complete(
+            {"model": "hydra-fast", "max_tokens": 500,
+             "messages": [{"role": "user", "content": prompt}]},
+            "fast", "assistant-extract", uuid.uuid4().hex, priority="background", user_id=owner,
+        )
+        raw = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        start = raw.find("{"); end = raw.rfind("}")
+        if start < 0 or end <= start:
+            return []
+        parsed = json.loads(raw[start:end + 1])
+    except Exception:  # noqa: BLE001 - extraction must never break a turn
+        return []
+    created: list[int] = []
+    for item in (parsed.get("memories") or [])[:4]:
+        value = str(item.get("value") or "").strip()
+        if len(value) < 8:
+            continue
+        mid = _save_memory(
+            owner, value=value, label=str(item.get("label") or "fakt"),
+            category=str(item.get("category") or "semantic"),
+            project=item.get("project") or conv.get("project"),
+            origin="inferred", confidence=min(1.0, max(0.0, float(item.get("confidence") or 0.6))),
+            source_conversation=conv["id"], relevance=55,
+        )
+        if mid:
+            created.append(mid)
+    return created
+
+
+async def consolidation_loop(interval_seconds: int = 1800) -> None:
+    """Incremental local consolidation. Bounded, no inference, no new service."""
+    import asyncio
+    await asyncio.sleep(120)
+    while True:
+        try:
+            users = db.fetch_all("SELECT id FROM users WHERE enabled")
+            for u in users:
+                owner = str(u["id"])
+                if str(_pref(owner, "auto_extract", True)) == "false":
+                    continue
+                last = db.fetch_one(
+                    "SELECT max(finished_at) AS t FROM memory_runs WHERE owner_id = %s AND kind = 'consolidate'",
+                    (owner,))
+                rows = db.fetch_all(
+                    "SELECT id, value, category FROM memories WHERE owner_id = %s AND status = 'active' "
+                    "AND updated_at >= coalesce(%s, now() - interval '1 day') ORDER BY updated_at LIMIT 200",
+                    (owner, last["t"] if last else None))
+                seen: dict[tuple, int] = {}
+                merged = 0
+                for r in rows:
+                    key = (r["category"], " ".join((r["value"] or "").lower().split()))
+                    if key in seen:
+                        db.execute("UPDATE memories SET status='superseded', superseded_by=%s, updated_at=now() "
+                                   "WHERE id=%s", (seen[key], r["id"]))
+                        merged += 1
+                    else:
+                        seen[key] = r["id"]
+                db.execute(
+                    "INSERT INTO memory_runs (kind, owner_id, finished_at, detail) VALUES ('consolidate', %s, now(), %s)",
+                    (owner, json.dumps({"scanned": len(rows), "merged": merged, "auto": True})))
+        except Exception:  # noqa: BLE001
+            pass
+        import asyncio as _a
+        await _a.sleep(interval_seconds)
 
 # ------------------------------------------------------------------ users (admin)
 

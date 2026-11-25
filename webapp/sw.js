@@ -1,5 +1,5 @@
 /* Shell-only cache. Never cache API responses, conversations or credentials. */
-const SHELL = "hydra-shell-v1";
+const SHELL = "hydra-shell-v2";
 const ASSETS = [
   "/app/",
   "/app/index.html",

@@ -42,10 +42,12 @@ async def lifespan(app: FastAPI):
     _prune_counters()
     auth.ensure_admin()
     worker = asyncio.create_task(tasks.worker_loop())
+    consolidator = asyncio.create_task(assistant.consolidation_loop())
     try:
         yield
     finally:
         worker.cancel()
+        consolidator.cancel()
 
 
 app = FastAPI(title="HYDRA Gateway", version="0.2.0", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -170,7 +172,7 @@ async def read_task(task_id: str, request: Request):
 
 
 @app.post("/admin/api/login")
-async def login(response: Response, payload: dict = Body(...)):
+async def login(request: Request, response: Response, payload: dict = Body(...)):
     username = str(payload.get("username") or "admin").strip().lower()
     password = str(payload.get("password") or "")
     row = db.fetch_one(
@@ -178,7 +180,7 @@ async def login(response: Response, payload: dict = Body(...)):
     )
     if not row or not auth.verify_password(password, row["password_hash"]):
         raise HTTPException(status_code=401, detail="invalid credentials")
-    auth.issue_session(response, row)
+    auth.issue_session(response, row, secure=request.headers.get("x-forwarded-proto", "") == "https")
     return {"ok": True, "user": row["username"], "role": row["role"]}
 
 
