@@ -129,6 +129,7 @@ services:
       - "${WEB_BIND:-0.0.0.0}:${WEB_TLS_PORT:-8443}:8443"
     volumes:
       - ./dashboard:/usr/share/nginx/html:ro
+      - ./webapp:/usr/share/nginx/webapp:ro
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/hydra-locations.conf:/etc/nginx/snippets/hydra-locations.conf:ro
       - ./certs:/etc/nginx/certs:ro

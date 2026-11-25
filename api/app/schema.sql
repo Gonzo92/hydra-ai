@@ -120,3 +120,64 @@ CREATE TABLE IF NOT EXISTS usage_counter (
     PRIMARY KEY (scope, key, window_kind, window_start)
 );
 CREATE INDEX IF NOT EXISTS usage_counter_key_idx ON usage_counter (key, window_start DESC);
+-- Phase 5: assistant
+CREATE TABLE IF NOT EXISTS conversations (
+    id uuid PRIMARY KEY,
+    title text NOT NULL DEFAULT 'New conversation',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    archived boolean NOT NULL DEFAULT false,
+    pinned boolean NOT NULL DEFAULT false,
+    model text NOT NULL DEFAULT 'hydra-auto',
+    summary text,
+    message_count integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS conversations_updated_idx ON conversations (updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id bigserial PRIMARY KEY,
+    conversation_id uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    role text NOT NULL,
+    content text NOT NULL DEFAULT '',
+    model text,
+    provider text,
+    tokens integer,
+    kind text NOT NULL DEFAULT 'message',
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS messages_conv_idx ON messages (conversation_id, id);
+CREATE INDEX IF NOT EXISTS messages_fts_idx ON messages USING gin (to_tsvector('simple', content));
+
+CREATE TABLE IF NOT EXISTS memories (
+    id bigserial PRIMARY KEY,
+    label text NOT NULL DEFAULT '',
+    value text NOT NULL,
+    kind text NOT NULL DEFAULT 'explicit',
+    enabled boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS memories_fts_idx ON memories USING gin (to_tsvector('simple', value));
+
+CREATE TABLE IF NOT EXISTS preferences (
+    key text PRIMARY KEY,
+    value jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS task_events (
+    id bigserial PRIMARY KEY,
+    task_id uuid NOT NULL,
+    ts timestamptz NOT NULL DEFAULT now(),
+    kind text NOT NULL,
+    detail jsonb
+);
+CREATE INDEX IF NOT EXISTS task_events_task_idx ON task_events (task_id, id);
+
+ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS title text;
+ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS priority text NOT NULL DEFAULT 'normal';
+ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT false;
+ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS cancelled boolean NOT NULL DEFAULT false;
+ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS schedule_at timestamptz;
+ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS tokens_used bigint NOT NULL DEFAULT 0;
+ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS max_attempts integer NOT NULL DEFAULT 8;

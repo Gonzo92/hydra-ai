@@ -1,0 +1,639 @@
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+
+const state = {
+  view: "home",
+  conversation: null,
+  messages: [],
+  streaming: false,
+  abort: null,
+  bootstrap: null,
+  prefs: {},
+  installEvent: null,
+};
+
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function toast(msg) {
+  const el = $("#toast");
+  el.innerHTML = `<div class="toast">${esc(msg)}</div>`;
+  setTimeout(() => (el.innerHTML = ""), 3200);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    method: opts.method || "GET",
+    headers: opts.body ? { "Content-Type": "application/json" } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    credentials: "same-origin",
+  });
+  if (res.status === 401) { showLogin(); throw new Error("unauthorized"); }
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
+  if (!res.ok) throw new Error((data && (data.detail || data.error)) || `HTTP ${res.status}`);
+  return data;
+}
+
+/* ---------- markdown (minimal, escaped) ---------- */
+function md(text) {
+  const blocks = [];
+  let src = esc(text || "");
+  src = src.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    blocks.push(`<pre><code>${code}</code></pre>`);
+    return `\u0000${blocks.length - 1}\u0000`;
+  });
+  src = src.replace(/`([^`]+)`/g, "<code>$1</code>");
+  src = src.replace(/^### (.*)$/gm, "<h3>$1</h3>")
+           .replace(/^## (.*)$/gm, "<h2>$1</h2>")
+           .replace(/^# (.*)$/gm, "<h1>$1</h1>");
+  src = src.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  src = src.replace(/(^|\s)(https?:\/\/[^\s<]+)/g, (m, p, url) => `${p}<a href="${url}" target="_blank" rel="noreferrer">${url}</a>`);
+  src = src.replace(/^- (.*)$/gm, "<li>$1</li>").replace(/(<li>[\s\S]*?<\/li>)/, "<ul>$1</ul>");
+  return src.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[Number(i)]);
+}
+
+/* ---------- auth ---------- */
+async function checkSession() {
+  try {
+    const s = await api("/admin/api/session");
+    if (s.authenticated) { showApp(); return true; }
+  } catch { /* ignore */ }
+  showLogin();
+  return false;
+}
+
+function showLogin() {
+  $("#login").classList.remove("hidden");
+  $("#shell").classList.add("hidden");
+}
+function showApp() {
+  $("#login").classList.add("hidden");
+  $("#shell").classList.remove("hidden");
+}
+
+$("#login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#login-err").textContent = "";
+  try {
+    await api("/admin/api/login", { method: "POST", body: { password: $("#password").value } });
+    $("#password").value = "";
+    showApp();
+    await boot();
+  } catch {
+    $("#login-err").textContent = "Nieprawidłowe hasło.";
+  }
+});
+
+/* ---------- routing ---------- */
+function setView(view) {
+  state.view = view;
+  $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
+  $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === view));
+  if (view === "history") loadHistory();
+  if (view === "tasks") loadTasks();
+  if (view === "limits") loadLimits();
+  if (view === "memory") loadMemory();
+  if (view === "settings") loadSettings();
+  if (view === "home") loadHome();
+}
+
+$$(".tab").forEach((t) => t.addEventListener("click", () => setView(t.dataset.view)));
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-view]");
+  if (el && el.dataset.view && !el.classList.contains("tab")) setView(el.dataset.view);
+  const act = e.target.closest("[data-action]");
+  if (act) handleAction(act.dataset.action);
+});
+
+function handleAction(action) {
+  if (action === "new-chat") return newConversation();
+  if (action === "history") return setView("history");
+  if (action === "new-task") return newTaskSheet();
+  if (action === "add-memory") return memorySheet();
+  if (action === "logout") return api("/admin/api/logout", { method: "POST" }).then(() => location.reload());
+  if (action === "save-settings") return saveSettings();
+}
+
+/* ---------- boot ---------- */
+async function boot() {
+  state.bootstrap = await api("/assistant/api/bootstrap");
+  state.prefs = (await api("/assistant/api/preferences")).preferences || {};
+  const hour = new Date().getHours();
+  $("#greeting").textContent = hour < 5 ? "Dobrej nocy" : hour < 12 ? "Dzień dobry" : hour < 18 ? "Dobry dzień" : "Dobry wieczór";
+  $("#home-models").textContent = `${state.bootstrap.policy.routable_models} modeli`;
+  $("#home-providers").textContent = `${state.bootstrap.policy.routable_providers} providerów`;
+  const models = state.bootstrap.aliases.concat(state.bootstrap.models.slice(0, 8));
+  const opts = Array.from(new Set(["hydra-auto", ...models])).map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+  $("#model-select").innerHTML = opts;
+  $("#set-model").innerHTML = opts;
+  $("#mem-enabled").checked = state.bootstrap.memory_enabled !== false;
+  if (navigator.onLine) $("#net-dot").classList.remove("off"); else $("#net-dot").classList.add("off");
+}
+
+/* ---------- home ---------- */
+async function loadHome() {
+  try {
+    const b = await api("/assistant/api/bootstrap");
+    state.bootstrap = b;
+    $("#home-models").textContent = `${b.policy.routable_models} modeli`;
+    $("#home-providers").textContent = `${b.policy.routable_providers} providerów`;
+    $("#home-sub").textContent = b.policy.api_cost_pln === undefined
+      ? "Twój prywatny asystent. Bez chmury, bez rachunków."
+      : "Twój prywatny asystent. Koszt API: 0.00 PLN.";
+  } catch { /* offline */ }
+}
+
+/* ---------- chat ---------- */
+async function newConversation() {
+  const c = await api("/assistant/api/conversations", { method: "POST", body: { model: $("#model-select").value || "hydra-auto" } });
+  state.conversation = { id: c.id, title: c.title, model: c.model };
+  state.messages = [];
+  renderMessages();
+  $("#chat-title").textContent = c.title;
+  $("#chat-meta").textContent = "";
+  setView("chat");
+  $("#input").focus();
+}
+
+async function openConversation(id) {
+  const data = await api(`/assistant/api/conversations/${id}`);
+  state.conversation = data.conversation;
+  state.messages = data.messages;
+  $("#chat-title").textContent = state.conversation.title;
+  $("#chat-meta").textContent = state.conversation.model || "";
+  $("#model-select").value = state.conversation.model || "hydra-auto";
+  renderMessages();
+  setView("chat");
+}
+
+function renderMessages() {
+  const host = $("#messages");
+  host.innerHTML = state.messages.map((m, i) => msgHtml(m, i)).join("") || `
+    <div class="empty" style="margin-top:40px">Zacznij rozmowę. Możesz też poprosić o zadanie w tle.</div>`;
+  host.scrollTop = host.scrollHeight;
+}
+
+function msgHtml(m, idx) {
+  if (m.role === "tool") {
+    return `<div class="msg tool"><div class="who">narzędzie</div><div class="body">${esc((m.content || "").slice(0, 1200))}</div></div>`;
+  }
+  const streaming = m.__streaming ? " __streaming" : "";
+  return `<div class="msg ${m.role}${streaming}" data-idx="${idx}">
+    <div class="who">${m.role === "user" ? "ty" : "hydra"}</div>
+    <div class="body">${md(m.content || "")}</div>
+    ${m.role === "assistant" ? `<div class="foot">
+      <button data-copy="${idx}">kopiuj</button>
+      <button data-regen="${idx}">regeneruj</button>
+      ${m.provider ? `<span>${esc(m.provider)} · ${esc(m.model || "")}</span>` : ""}
+      ${m.tokens ? `<span>${m.tokens} tok</span>` : ""}
+    </div>` : ""}
+  </div>`;
+}
+
+document.addEventListener("click", async (e) => {
+  const copy = e.target.closest("[data-copy]");
+  if (copy) {
+    const m = state.messages[Number(copy.dataset.copy)];
+    try { await navigator.clipboard.writeText(m.content || ""); toast("Skopiowano"); } catch { toast("Nie udało się skopiować"); }
+    return;
+  }
+  const regen = e.target.closest("[data-regen]");
+  if (regen) { await regenerate(); return; }
+});
+
+$("#input").addEventListener("input", () => {
+  const el = $("#input");
+  el.style.height = "auto";
+  el.style.height = Math.min(el.scrollHeight, 140) + "px";
+});
+$("#input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(min-width: 900px)").matches) {
+    e.preventDefault();
+    send();
+  }
+});
+$("#send").addEventListener("click", () => (state.streaming ? stopStreaming() : send()));
+
+async function send() {
+  const text = $("#input").value.trim();
+  if (!text || state.streaming) return;
+  if (!state.conversation) await newConversation();
+  $("#input").value = "";
+  $("#input").style.height = "auto";
+
+  state.messages.push({ role: "user", content: text });
+  renderMessages();
+
+  const assistant = { role: "assistant", content: "", __streaming: true };
+  state.messages.push(assistant);
+  renderMessages();
+  state.streaming = true;
+  setSendState();
+
+  const controller = new AbortController();
+  state.abort = controller;
+  const model = $("#model-select").value || "hydra-auto";
+
+  try {
+    const res = await fetch(`/assistant/api/conversations/${state.conversation.id}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: text, model, stream: true }),
+      credentials: "same-origin",
+      signal: controller.signal,
+    });
+    if (res.status === 401) { showLogin(); return; }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    $("#stream-meta").textContent = "generowanie…";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split("\n\n");
+      buffer = parts.pop();
+      for (const part of parts) {
+        const line = part.split("\n").find((l) => l.startsWith("data: "));
+        if (!line) continue;
+        let obj;
+        try { obj = JSON.parse(line.slice(6)); } catch { continue; }
+        if (obj.type === "chunk") {
+          assistant.content += obj.text;
+          updateStreamingBubble(assistant.content);
+        } else if (obj.type === "message") {
+          assistant.content = obj.content;
+          updateStreamingBubble(assistant.content);
+        } else if (obj.type === "done") {
+          assistant.__streaming = false;
+          assistant.provider = obj.provider;
+          assistant.model = obj.model;
+          assistant.tokens = obj.tokens;
+          $("#chat-meta").textContent = `${obj.provider || ""} · ${obj.model || ""}`;
+          $("#stream-meta").textContent = obj.tokens ? `${obj.tokens} tok` : "";
+        } else if (obj.type === "error") {
+          assistant.__streaming = false;
+          assistant.content = assistant.content || "Błąd: " + JSON.stringify(obj.error).slice(0, 300);
+        }
+      }
+    }
+  } catch (err) {
+    assistant.__streaming = false;
+    if (String(err.name) !== "AbortError") assistant.content = assistant.content || `Błąd połączenia: ${err.message}`;
+    else if (!assistant.content) state.messages = state.messages.filter((m) => m !== assistant);
+  } finally {
+    state.streaming = false;
+    state.abort = null;
+    setSendState();
+    renderMessages();
+    $("#stream-meta").textContent = "";
+    if (state.view === "history") loadHistory();
+  }
+}
+
+function updateStreamingBubble(content) {
+  const nodes = $$(".msg.__streaming .body");
+  const el = nodes[nodes.length - 1];
+  if (el) {
+    el.innerHTML = md(content) + '<span class="typing"><i>·</i><i>·</i><i>·</i></span>';
+    const host = $("#messages");
+    host.scrollTop = host.scrollHeight;
+  }
+}
+
+function stopStreaming() {
+  if (state.abort) state.abort.abort();
+}
+
+function setSendState() {
+  const btn = $("#send");
+  btn.classList.toggle("stop", state.streaming);
+  btn.innerHTML = state.streaming
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h13m0 0-5-5m5 5-5 5"/></svg>';
+}
+
+async function regenerate() {
+  if (!state.conversation || state.streaming) return;
+  try {
+    const r = await api(`/assistant/api/conversations/${state.conversation.id}/regenerate`, {
+      method: "POST", body: { model: $("#model-select").value || "hydra-auto" },
+    });
+    state.messages = (await api(`/assistant/api/conversations/${state.conversation.id}`)).messages;
+    renderMessages();
+    $("#chat-meta").textContent = `${r.provider || ""} · ${r.model || ""}`;
+  } catch (e) { toast(String(e.message)); }
+}
+
+/* ---------- history ---------- */
+async function loadHistory(q = "") {
+  const data = await api(`/assistant/api/conversations?q=${encodeURIComponent(q)}`);
+  const host = $("#hist-list");
+  if (!data.conversations.length) {
+    host.innerHTML = '<div class="empty">Brak rozmów.</div>';
+    return;
+  }
+  const groups = {};
+  for (const c of data.conversations) {
+    const d = new Date(c.updated_at);
+    const today = new Date();
+    const key = d.toDateString() === today.toDateString() ? "Dzisiaj"
+      : (today - d) < 6 * 864e5 ? "Ten tydzień" : "Starsze";
+    (groups[key] = groups[key] || []).push(c);
+  }
+  host.innerHTML = Object.entries(groups).map(([label, items]) => `
+    <div class="section-label">${label}</div>
+    ${items.map((c) => `
+      <div class="row-item" data-open="${c.id}">
+        <div class="row-main">
+          <div class="row-title">${c.pinned ? "★ " : ""}${esc(c.title)}</div>
+          <div class="row-sub">${new Date(c.updated_at).toLocaleString("pl-PL", { hour12: false })} · ${c.message_count} wiad.</div>
+        </div>
+        <button class="icon-btn" data-menu="${c.id}" title="Opcje">
+          <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>
+        </button>
+      </div>`).join("")}`).join("");
+}
+
+$("#hist-search")?.addEventListener("input", (e) => loadHistory(e.target.value));
+
+document.addEventListener("click", async (e) => {
+  const open = e.target.closest("[data-open]");
+  if (open && !e.target.closest("[data-menu]")) return openConversation(open.dataset.open);
+  const menu = e.target.closest("[data-menu]");
+  if (menu) return conversationMenu(menu.dataset.menu);
+});
+
+async function conversationMenu(id) {
+  const data = await api(`/assistant/api/conversations/${id}`);
+  const c = data.conversation;
+  sheet(`
+    <h3>${esc(c.title)}</h3>
+    <div class="actions" style="flex-direction:column;gap:8px;margin-top:6px">
+      <button class="pill" data-cm="rename">Zmień nazwę</button>
+      <button class="pill" data-cm="pin">${c.pinned ? "Odepnij" : "Przypnij"}</button>
+      <button class="pill" data-cm="archive">Archiwizuj</button>
+      <button class="pill" data-cm="export">Eksportuj</button>
+      <button class="pill" data-cm="delete" style="color:var(--bad)">Usuń</button>
+    </div>
+  `, (root) => {
+    root.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("[data-cm]");
+      if (!btn) return;
+      const kind = btn.dataset.cm;
+      if (kind === "rename") {
+        const title = prompt("Nowa nazwa", c.title);
+        if (!title) return;
+        await api(`/assistant/api/conversations/${id}`, { method: "PATCH", body: { title } });
+      } else if (kind === "pin") {
+        await api(`/assistant/api/conversations/${id}`, { method: "PATCH", body: { pinned: !c.pinned } });
+      } else if (kind === "archive") {
+        await api(`/assistant/api/conversations/${id}`, { method: "PATCH", body: { archived: true } });
+      } else if (kind === "export") {
+        const ex = await api(`/assistant/api/conversations/${id}/export`);
+        const blob = new Blob([ex.markdown], { type: "text/markdown" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = ex.filename;
+        a.click();
+        return;
+      } else if (kind === "delete") {
+        if (!confirm("Usunąć rozmowę bezpowrotnie?")) return;
+        await api(`/assistant/api/conversations/${id}`, { method: "DELETE" });
+        if (state.conversation?.id === id) { state.conversation = null; state.messages = []; setView("home"); }
+      }
+      closeSheet();
+      loadHistory();
+    });
+  });
+}
+
+/* ---------- tasks ---------- */
+async function loadTasks() {
+  const data = await api("/assistant/api/tasks");
+  const counts = {};
+  for (const t of data.tasks) counts[t.status] = (counts[t.status] || 0) + 1;
+  $("#task-summary").innerHTML = `
+    <div class="metric"><div class="k">W kolejce</div><div class="v">${(counts.queued || 0) + (counts.waiting_quota || 0)}</div><div class="s">czeka na wykonanie</div></div>
+    <div class="metric"><div class="k">W toku</div><div class="v">${counts.running || 0}</div><div class="s">wykonywane teraz</div></div>`;
+  $("#task-list").innerHTML = data.tasks.map((t) => `
+    <div class="row-item" data-task="${t.id}">
+      <div class="row-main">
+        <div class="row-title">${esc(t.title || "Zadanie")}</div>
+        <div class="row-sub">${esc(t.status)} · ${new Date(t.created_at).toLocaleString("pl-PL", { hour12: false })} · ${t.tokens_used} tok</div>
+      </div>
+      <span class="tag ${t.status === "done" ? "ok" : t.status === "failed" || t.status === "cancelled" ? "bad" : "warn"}">${esc(t.status)}</span>
+    </div>`).join("") || '<div class="empty">Brak zadań.</div>';
+}
+
+document.addEventListener("click", async (e) => {
+  const row = e.target.closest("[data-task]");
+  if (row) return taskDetail(row.dataset.task);
+});
+
+async function taskDetail(id) {
+  const t = await api(`/assistant/api/tasks/${id}`);
+  const result = t.result ? JSON.stringify(t.result, null, 2) : "";
+  const events = (t.events || []).map((e) => `${new Date(e.ts).toLocaleTimeString("pl-PL")} · ${esc(e.kind)}`).join("<br>");
+  sheet(`
+    <h3>${esc(t.title || "Zadanie")}</h3>
+    <div class="row-sub" style="margin-bottom:12px">${esc(t.status)} · priorytet ${esc(t.priority)} · ${t.attempts} prób · ${t.tokens_used} tok</div>
+    <div class="actions" style="gap:8px">
+      <button class="pill" data-t="pause">Pauza</button>
+      <button class="pill" data-t="resume">Wznów</button>
+      <button class="pill" data-t="retry">Ponów</button>
+      <button class="pill" data-t="cancel" style="color:var(--bad)">Anuluj</button>
+    </div>
+    ${t.error ? `<div class="section-label">Błąd</div><div class="row-sub">${esc(t.error).slice(0, 400)}</div>` : ""}
+    ${result ? `<div class="section-label">Wynik</div><pre style="white-space:pre-wrap;font-family:var(--mono);font-size:11px;color:var(--muted);max-height:240px;overflow:auto">${esc(result).slice(0, 4000)}</pre>` : ""}
+    <div class="section-label">Historia</div>
+    <div class="row-sub">${events || "brak zdarzeń"}</div>
+  `, (root) => {
+    root.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("[data-t]");
+      if (!btn) return;
+      const action = btn.dataset.t;
+      if (action === "cancel" && !confirm("Anulować zadanie?")) return;
+      try {
+        await api(`/assistant/api/tasks/${id}/${action}`, { method: "POST" });
+        closeSheet();
+        loadTasks();
+      } catch (err) { toast(String(err.message)); }
+    });
+  });
+}
+
+function newTaskSheet() {
+  sheet(`
+    <h3>Nowe zadanie w tle</h3>
+    <div class="row-sub" style="margin-bottom:10px">Zadanie wykona się po zamknięciu aplikacji i wznowi się po restarcie Pi.</div>
+    <textarea id="nt-obj" rows="3" placeholder="Co mam zrobić?"></textarea>
+    <div style="height:8px"></div>
+    <select id="nt-pri"><option value="background">background</option><option value="normal" selected>normal</option><option value="high">high</option></select>
+    <div style="height:12px"></div>
+    <button class="pill solid" id="nt-save" style="width:100%;justify-content:center">Utwórz</button>
+  `, (root) => {
+    root.querySelector("#nt-save").addEventListener("click", async () => {
+      const objective = root.querySelector("#nt-obj").value.trim();
+      if (objective.length < 3) return toast("Opisz zadanie");
+      await api("/assistant/api/tasks", { method: "POST", body: { objective, priority: root.querySelector("#nt-pri").value } });
+      closeSheet();
+      setView("tasks");
+    });
+  });
+}
+
+/* ---------- limits ---------- */
+async function loadLimits() {
+  const d = await api("/assistant/api/limits");
+  const c = d.capacity;
+  $("#limits-summary").innerHTML = `
+    <div class="metric"><div class="k">Koszt API</div><div class="v">0.00</div><div class="s">PLN · tylko darmowe</div></div>
+    <div class="metric"><div class="k">Dziś</div><div class="v">${d.totals.requests_24h}</div><div class="s">${d.totals.tokens_24h} tokenów</div></div>
+    <div class="metric"><div class="k">Teoretycznie / dzień</div><div class="v">${c.theoretical_daily_requests ?? "?"}</div><div class="s">suma limitów, niezależność nieudowodniona</div></div>
+    <div class="metric"><div class="k">Zweryfikowane</div><div class="v">${c.aggregate_daily_requests === null ? "—" : c.aggregate_daily_requests}</div><div class="s">${c.independence_verified ? "potwierdzone" : "brak potwierdzenia"}</div></div>`;
+  const rows = [];
+  for (const p of d.providers) for (const m of p.models) rows.push({ p, m });
+  $("#limits-list").innerHTML = rows.map(({ p, m }) => {
+    const day = (m.quota || {}).day || {};
+    const left = day.requests_remaining;
+    return `<div class="row-item">
+      <div class="row-main">
+        <div class="row-title">${esc(m.id)}</div>
+        <div class="row-sub">${esc(p.id)} · ${esc(m.limits_source)} · ${left === null || left === undefined ? "limit unknown" : left + " / " + (day.requests_limit ?? "?") + " pozostało"}</div>
+      </div>
+      <span class="tag ${p.routable ? "ok" : ""}">${p.routable ? "routable" : "blocked"}</span>
+    </div>`;
+  }).join("") || '<div class="empty">Brak danych.</div>';
+}
+
+/* ---------- memory ---------- */
+async function loadMemory() {
+  const [mems, prefs] = await Promise.all([api("/assistant/api/memories"), api("/assistant/api/preferences")]);
+  $("#mem-enabled").checked = String(prefs.preferences.memory_enabled ?? "true") !== "false";
+  $("#mem-list").innerHTML = mems.memories.map((m) => `
+    <div class="row-item" data-mem="${m.id}">
+      <div class="row-main">
+        <div class="row-title">${esc(m.value)}</div>
+        <div class="row-sub">${esc(m.label || "notatka")} · ${new Date(m.updated_at).toLocaleDateString("pl-PL")}${m.enabled ? "" : " · wyłączona"}</div>
+      </div>
+      <button class="icon-btn" data-mem-del="${m.id}" title="Usuń">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>`).join("") || '<div class="empty">Brak zapisanych faktów.</div>';
+}
+
+$("#mem-enabled")?.addEventListener("change", async (e) => {
+  await api("/assistant/api/preferences", { method: "PUT", body: { memory_enabled: e.target.checked } });
+  toast(e.target.checked ? "Pamięć włączona" : "Pamięć wyłączona");
+});
+
+document.addEventListener("click", async (e) => {
+  const del = e.target.closest("[data-mem-del]");
+  if (del) {
+    if (!confirm("Usunąć ten fakt?")) return;
+    await api(`/assistant/api/memories/${del.dataset.memDel}`, { method: "DELETE" });
+    loadMemory();
+  }
+});
+
+function memorySheet() {
+  sheet(`
+    <h3>Nowy fakt do zapamiętania</h3>
+    <input id="nm-label" placeholder="Etykieta (np. projekt)" />
+    <div style="height:8px"></div>
+    <textarea id="nm-value" rows="3" placeholder="Co mam pamiętać?"></textarea>
+    <div style="height:12px"></div>
+    <button class="pill solid" id="nm-save" style="width:100%;justify-content:center">Zapisz</button>
+  `, (root) => {
+    root.querySelector("#nm-save").addEventListener("click", async () => {
+      const value = root.querySelector("#nm-value").value.trim();
+      if (value.length < 2) return toast("Wpisz treść");
+      await api("/assistant/api/memories", { method: "POST", body: { label: root.querySelector("#nm-label").value, value } });
+      closeSheet();
+      loadMemory();
+    });
+  });
+}
+
+/* ---------- settings ---------- */
+async function loadSettings() {
+  const prefs = (await api("/assistant/api/preferences")).preferences || {};
+  $("#set-model").value = prefs.default_model || "hydra-auto";
+  $("#set-lang").value = prefs.language || "pl";
+  $("#set-behavior").value = prefs.behavior || "";
+  $("#set-reserve").value = prefs.interactive_reserve_pct ?? 20;
+  $("#set-session").textContent = "cookie sesyjne · 12 h";
+  $("#set-about").innerHTML = `HYDRA · asystent na Raspberry Pi 5<br>model: ${esc(prefs.default_model || "hydra-auto")}<br>koszt API: 0.00 PLN`;
+}
+
+async function saveSettings() {
+  await api("/assistant/api/preferences", {
+    method: "PUT",
+    body: {
+      default_model: $("#set-model").value,
+      language: $("#set-lang").value,
+      behavior: $("#set-behavior").value,
+      interactive_reserve_pct: Number($("#set-reserve").value) || 0,
+    },
+  });
+  toast("Zapisano");
+}
+
+/* ---------- sheet ---------- */
+function sheet(html, wire) {
+  const host = $("#sheet");
+  host.innerHTML = `<div class="sheet"><div class="sheet-card">${html}<div style="height:14px"></div>
+    <button class="pill" id="sheet-close" style="width:100%;justify-content:center">Zamknij</button></div></div>`;
+  host.querySelector("#sheet-close").addEventListener("click", closeSheet);
+  host.querySelector(".sheet").addEventListener("click", (e) => { if (e.target.classList.contains("sheet")) closeSheet(); });
+  if (wire) wire(host);
+}
+function closeSheet() { $("#sheet").innerHTML = ""; }
+
+/* ---------- network / pwa ---------- */
+function netState() {
+  const off = !navigator.onLine;
+  $("#offline").classList.toggle("on", off);
+  const dot = $("#net-dot");
+  if (dot) dot.classList.toggle("off", off);
+}
+window.addEventListener("online", () => { netState(); toast("Połączono"); });
+window.addEventListener("offline", () => { netState(); });
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  state.installEvent = e;
+  toast("Możesz zainstalować HYDRA");
+});
+$("#btn-install")?.addEventListener("click", async () => {
+  if (state.installEvent) {
+    state.installEvent.prompt();
+    state.installEvent = null;
+    return;
+  }
+  toast("Menu przeglądarki → Dodaj do ekranu głównego");
+});
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/app/sw.js").catch(() => {}));
+}
+
+/* ---------- start ---------- */
+(async function start() {
+  netState();
+  const ok = await checkSession();
+  if (ok) {
+    await boot();
+    const hash = (location.hash || "").replace("#", "");
+    if (hash === "chat") {
+      const data = await api("/assistant/api/conversations?limit=1");
+      if (data.conversations.length) await openConversation(data.conversations[0].id);
+      else setView("home");
+    } else {
+      setView(["home", "history", "tasks", "limits", "memory", "settings"].includes(hash) ? hash : "home");
+    }
+  }
+})();

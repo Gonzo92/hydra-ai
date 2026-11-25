@@ -1,5 +1,42 @@
 # CHANGELOG
 
+## 2026-11-25 — Phase 5: personal assistant + Obsidian PWA
+
+- Added a persistent conversation engine: conversations, message history,
+  auto-titles, search, pin, rename, archive, delete, Markdown export, and
+  context-window management that sends only the recent turns plus a summary and
+  relevant memories instead of the full transcript.
+- Added the HYDRA Assistant layer with a bounded, validated tool loop
+  (max 4 steps). Tool arguments are parsed server-side; nothing is executed as
+  code. Available tools: create_task, list_tasks, get_task_status, pause/resume/
+  cancel/retry_task, get_task_results, get_provider_status, get_available_quotas,
+  search_memory, save_explicit_memory, list_workflows, run_approved_workflow
+  (the latter deliberately refuses until n8n has an owner and a registered URL).
+- Extended the task queue with title, priority, pause, cancel, schedule time and
+  audit events. The worker skips paused/cancelled tasks and honours schedules.
+- Added explicit long-term memory (Postgres full-text search, enable/disable,
+  edit, delete) kept separate from conversation context.
+- Built the Obsidian app (`/app/`): near-black monochrome surface, hairline
+  borders, circular controls, animated wireframe sphere, bottom tab bar on
+  mobile and a side rail on desktop. Screens: home, chat (streaming, markdown,
+  copy, regenerate, stop), history, tasks, limits, memory, settings.
+- Ships as a PWA: manifest, maskable icons, service worker that caches only the
+  shell (API traffic is never cached), offline banner, install prompt, and PWA
+  deep links (`/app/#tasks`).
+- Added `scripts/test-assistant.sh` (22 checks) covering auth, shell assets,
+  two-turn conversation with real inference, persistence, search, export, memory
+  lifecycle, tool-driven task creation, and the full task lifecycle.
+
+### Fixed in Phase 5
+
+- nginx had no `/assistant/api/` location, so the SPA fallback answered JSON
+  requests with HTML (405 on POST). Added a dedicated proxy block with buffering
+  off for streaming.
+- The bottom tab bar rendered above content because the flex order was not set;
+  fixed with `order: 2` and horizontal overflow hardening.
+- The search test asserted an exact count and broke across repeated runs; it now
+  asserts presence.
+
 ## 2026-11-25 — Phase 4: maximum free capacity & account-aware routing
 
 - Rewrote the cost policy to be **account-aware**: a non-zero catalog price no

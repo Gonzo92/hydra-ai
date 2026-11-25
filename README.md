@@ -12,13 +12,23 @@ repository can route to a paid model, a trial credit, or an unknown price.
 
 | Service | URL |
 | --- | --- |
-| Dashboard | http://192.168.68.68:8080 |
+| **Assistant (PWA)** | https://192.168.68.68:8443/app/ |
+| Dashboard (admin) | http://192.168.68.68:8080 |
 | Dashboard (TLS, self-signed) | https://192.168.68.68:8443 |
 | Mobile control panel (AMOLED) | https://192.168.68.68:8443/#mobile |
 | AI gateway (OpenAI-compatible) | http://192.168.68.68:8080/v1 |
 | Read-only usage API (automation) | http://192.168.68.68:8080/v1/usage |
 | Health | http://192.168.68.68:8080/health |
 | n8n (opt-in profile) | http://192.168.68.68:5678 |
+
+## Assistant
+
+`/app/` is the consumer-facing app: conversations with streaming answers and
+markdown, history, background tasks, quota view, explicit memory and settings.
+It talks only to `/assistant/api/*`, which in turn calls the same zero-cost
+gateway. No provider is ever called directly and no model output is executed.
+
+Screenshots of every screen are in [`screenshots/`](screenshots/).
 
 Host: `omarchy` (Raspberry Pi 5, 8 GB, aarch64). Firewall allows these ports
 from `192.168.68.0/22` and `100.64.0.0/10` (tailnet) only.

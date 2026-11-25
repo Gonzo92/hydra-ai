@@ -238,6 +238,54 @@ neurons                     = null     (cloudflare blocked)
    `max_tokens` (Groq defaults exceed the model's 2000 TPM). Fixed the check;
    the gateway behaviour was correct.
 
+## Phase 5 — assistant + Obsidian PWA (2026-11-25)
+
+### Assistant suite — `scripts/test-assistant.sh` (22/22 PASS)
+
+| Area | Evidence |
+| --- | --- |
+| Auth | `/assistant/api/bootstrap` → 401 without session, 200 with cookie |
+| PWA shell | `/app/`, `manifest.webmanifest`, `sw.js`, `icons/icon.svg` → 200 |
+| Turn 1 | real inference via gateway: provider `groq`, model `gpt-oss-120b`, 278 tokens |
+| Turn 2 | follow-up answered; context preserved |
+| Persistence | 4 messages stored, title auto-generated |
+| Search / export | conversation found by title; Markdown export starts with `#` |
+| Memory | create → search (`Raspberry`) → delete, all verified |
+| Tool loop | natural-language "Utwórz zadanie w tle…" → `create_task` executed, task in queue |
+| Task lifecycle | pause → `paused`, resume → queued, cancel → `cancelled`, detail has events |
+| Limits / workflows | `/assistant/api/limits` 200; 5 workflows listed |
+
+### Screenshots (real renders, Chrome headless)
+
+`screenshots/` contains 390 px captures of every screen (home, chat, history,
+tasks, limits, memory, settings), 360/412/430 px captures of home/chat/tasks, and
+a 1280 px desktop capture. They were produced with a same-origin iframe harness
+(`/app/frame.html?w=…`) because Chrome on Windows clamps window width, which
+otherwise crops the right edge.
+
+### Visual corrections applied after inspection
+
+- Bottom tab bar was rendering above content → `order: 2` and explicit
+  `overflow-x` hardening.
+- Buttons now wrap instead of overflowing at 360 px.
+
+### Regression
+
+- Unit tests: **20 passed**.
+- Phase 4 gateway acceptance: **pass=23 fail=0 skip=0**.
+
+### Known gaps (not claimed as done)
+
+- Push notifications are not implemented (no VAPID/service-worker push).
+- n8n owner account is still missing, so `run_approved_workflow` refuses by
+  design; workflows are listed but not executable from chat.
+- Tailscale is prepared but not authenticated — remote access is unverified.
+- Research workflow needs a permitted search integration; without it the
+  assistant reports the blocker rather than fabricating sources.
+- PWA install on Android requires trusting the certificate or Tailscale HTTPS;
+  a self-signed warning alone is not sufficient.
+- Syntax highlighting uses a plain monospace block, not a highlighter library.
+
 ## Not claimed
 
 - Memory limits are not enforced: the kernel exposes cgroup v2 controllers

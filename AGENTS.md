@@ -63,6 +63,23 @@ It is therefore `FREE_UNVERIFIED` and non-routable. Do not flip it to
 Mistral and Cohere also authenticate but stay `PAID_BLOCKED` by policy. Do not
 "just try" them.
 
+## Assistant (Phase 5)
+
+- Backend: `api/app/assistant.py`, mounted at `/assistant/api/*`. Session auth
+  only (same cookie as the admin dashboard).
+- Frontend: `webapp/` served at `/app/`; nginx needs the `/assistant/api/`
+  proxy block, otherwise the SPA fallback answers JSON with HTML.
+- Tools are a closed registry in `assistant.py` (`TOOLS`) with server-side
+  validation. The tool loop is bounded to `MAX_TOOL_STEPS = 4`. Never add shell
+  or arbitrary HTTP tools.
+- Conversations send only the last 20 messages within a 12k character budget,
+  plus memories and a summary. Do not resend full transcripts.
+- Screenshots: `screenshots/`. Regenerate with a temporary `HYDRA_DEV_LOGIN_TOKEN`
+  and the `/app/frame.html?w=390&v=home` harness, then remove the token and the
+  dev-login route (it is intentionally not shipped).
+- Task states are derived: `cancelled` > `paused` > `waiting_quota` > raw status.
+  Never invent progress percentages.
+
 ## Known quirks
 
 - PowerShell `Set-Content -Encoding utf8` adds a BOM that breaks SQL/Python and

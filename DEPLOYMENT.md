@@ -110,6 +110,31 @@ docker compose exec -T api python /app/scripts/smoke_models.py
 Providers that authenticate but cannot be proven free stay `FREE_UNVERIFIED` or
 `PAID_BLOCKED`; see `PROVIDERS.md` for Groq, Cloudflare, Mistral and Cohere.
 
+## Assistant app and PWA
+
+The app lives at `/app/` and is served from `webapp/` by nginx. Install on
+Android: open the URL over HTTPS, accept the certificate once, then
+"Add to Home screen". The service worker caches only the shell; conversations
+and credentials are never cached.
+
+Deep links: `/app/#home`, `#chat`, `#history`, `#tasks`, `#limits`, `#memory`,
+`#settings`. `#chat` opens the most recent conversation.
+
+## Remote access (Tailscale)
+
+The firewall already allows `100.64.0.0/10`. Tailscale itself is not installed.
+
+```bash
+# on the Pi, once, interactive
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up --ssh
+tailscale status
+```
+
+Then install Tailscale on the phone, sign in to the same tailnet, and use
+`https://<pi-tailnet-name>:8443/app/` (or enable Tailscale HTTPS certificates
+with `tailscale cert` for a trusted certificate and working PWA install).
+Do not open ports on the router.
 ## Backup
 
 ```bash

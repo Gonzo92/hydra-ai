@@ -53,6 +53,32 @@
 
 ## Next
 
+- [ ] **Blocker (operator):** n8n owner account + a registered webhook per
+      approved workflow; `run_approved_workflow` intentionally refuses until then.
+- [ ] **Blocker (operator):** Tailscale login on the Pi (`tailscale up` needs an
+      account). Config is prepared; remote access is not verified.
+- [ ] **Blocker (operator):** trust the self-signed cert (or use Tailscale HTTPS)
+      before testing push notifications and true PWA install on Android.
+- [ ] Push notifications (Web Push + VAPID) — not implemented.
+- [ ] Research workflow needs a permitted search integration; without it the
+      assistant reports the blocker instead of inventing sources.
+- [ ] Controlled benchmark suite (still pending from Phase 4).
+- [ ] Reissue the Cloudflare token with Workers AI + Account read permissions.
+- [ ] Prove quota independence for Groq/Gemini if the quota cost is acceptable.
+- [ ] Upgrade Postgres 16 → 17 before n8n drops support.
+
+## Done — Phase 5
+
+- [x] Persistent conversations with streaming, markdown, copy, regenerate, stop
+- [x] History: search, pin, rename, archive, delete, export
+- [x] Assistant tool loop with validated schemas and bounded steps
+- [x] Explicit memory store with FTS, enable/disable, edit, delete
+- [x] Task lifecycle: create, pause, resume, cancel, retry, events, priorities, schedule
+- [x] Obsidian PWA: home, chat, history, tasks, limits, memory, settings
+- [x] PWA manifest, maskable icons, shell-only service worker, offline banner
+- [x] Screenshots at 360 / 390 / 412 / 430 px plus desktop, in `screenshots/`
+- [x] 22 assistant checks + 20 unit tests + 23 Phase 4 regression checks, all passing
+
 - [ ] **Blocker (operator):** reissue the Cloudflare token with *Workers AI: Read*
       + *Account: Read* for account `d2c24d4f…`; the current one is rejected
       (401/403) and `/ai/usage` 404s, so neuron ceilings cannot be enforced.

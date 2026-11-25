@@ -63,6 +63,8 @@ def _claim() -> dict | None:
          WHERE id = (
                SELECT id FROM task_queue
                 WHERE status = 'queued'
+                  AND NOT paused AND NOT cancelled
+                  AND (schedule_at IS NULL OR schedule_at <= now())
                   AND (next_attempt_at IS NULL OR next_attempt_at <= now())
                 ORDER BY created_at
                   FOR UPDATE SKIP LOCKED
@@ -74,7 +76,7 @@ def _claim() -> dict | None:
 
 def _requeue(task: dict, message: str) -> None:
     attempts = int(task["attempts"])
-    if attempts >= MAX_ATTEMPTS:
+    if attempts >= int(task.get("max_attempts") or MAX_ATTEMPTS):
         db.execute(
             "UPDATE task_queue SET status='failed', error=%s, updated_at=now() WHERE id=%s",
             (message[:800], task["id"]),

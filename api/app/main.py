@@ -10,7 +10,7 @@ import httpx
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import auth, crypto, orchestrator, reporting, system, tasks
+from . import assistant, auth, crypto, orchestrator, reporting, system, tasks
 from .config import settings
 from .db import db
 from .registry import registry
@@ -47,7 +47,8 @@ async def lifespan(app: FastAPI):
         worker.cancel()
 
 
-app = FastAPI(title="HYDRA Gateway", version="0.1.0", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="HYDRA Gateway", version="0.2.0", lifespan=lifespan, docs_url=None, redoc_url=None)
+app.include_router(assistant.router)
 
 
 # --------------------------------------------------------------------------- health
