@@ -43,14 +43,34 @@ API (`/admin/api/...`) or psql instead of calling internals in a bare process.
 
 ## Known quirks
 
-- PowerShell `Set-Content -Encoding utf8` adds a BOM that breaks SQL/Python.
-  Write files without BOM (`UTF8Encoding($false)`) and strip BOMs after copying.
+- PowerShell `Set-Content -Encoding utf8` adds a BOM that breaks SQL/Python and
+  mangles non-ASCII when the file is read back with the default codepage. Use the
+  editor tools, or `UTF8Encoding($false)`, and never round-trip a UTF-8 file
+  through `Get-Content | Set-Content`.
 - The kernel has no memory cgroup controller; `mem_limit` is discarded. Do not
   re-add it expecting enforcement.
 - Pollinations enforces 1 request / 45 s per IP on the anonymous tier and returns
   HTTP 402 with `Retry after Ns`; the orchestrator parses that into cooldown.
-- `mock` service exposes `POST /_mock/mode {"mode":"ok|429|500|slow"}` on the
-  internal network for failure-path tests.
+- `mock` is `synthetic` and excluded from routing/statistics. Exact
+  `mock/mock-chat` requests still work for failure tests.
+- Container DNS needs explicit resolvers because the host's resolv.conf once
+  pointed at a dead `192.168.0.1`; api/mock/litellm/n8n pin
+  `dns: [192.168.68.1, 1.1.1.1]`.
+- nginx resolves `api` through `resolver 127.0.0.11` + `upstream … resolve`; a 502
+  now means the API is genuinely down, not a stale IP.
+- Running `n8n execute` inside the live container fails on the task-broker port;
+  use the UI or a separate container.
+
+## Tests
+
+```bash
+# unit (needs pip; containers have no DNS by default on this host)
+docker run --rm --dns 1.1.1.1 -v /opt/hydra/api:/src -w /src hydra-api:local \
+  sh -c 'pip install -q pytest && python -m pytest -q tests'
+
+# live acceptance (spends one real Pollinations request, respects 45 s)
+bash /tmp/acceptance-phase2.sh   # or copy from the operator workspace
+```
 
 ## Resume protocol
 

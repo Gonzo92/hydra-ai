@@ -1,5 +1,39 @@
 # CHANGELOG
 
+## 2026-11-25 — Phase 2: provider activation & quota intelligence
+
+- Added a dedicated read-only `GET /v1/usage` with a scoped `HYDRA_USAGE_KEY`
+  (cannot run inference) and an admin mirror at `GET /admin/api/quotas`.
+- Added quota intelligence: provider/model totals, reset countdowns,
+  availability, and explicit `provider` / `estimated` / `unknown` provenance with
+  a confidence label. Missing values are never filled in.
+- Added real quota-header parsing (`x-ratelimit-*`, `Retry-After`, duration, ISO
+  and epoch reset formats) persisted to `quota_snapshot`, plus a
+  `provider_cooldown_log` audit trail.
+- Reclassified providers: Cerebras, Mistral and Cohere moved to `PAID_BLOCKED`
+  per operator directive; Cohere added. Cloudflare now requires both a token and
+  an account id. OpenRouter is restricted to `:free` model ids by policy.
+- Marked the mock provider `synthetic`: excluded from alias routing, from
+  `/v1/usage` and from real statistics behind `HYDRA_SYNTHETIC_ROUTING=false`.
+  `request_log.synthetic` records provenance and the historical mock rows were
+  backfilled.
+- Revalidated Pollinations on 2026-11-25 (200, anonymous tier, 45 s spacing).
+- Rewrote the nginx proxy to resolve the api container dynamically and added
+  a self-signed TLS listener on 8443 (SAN: 192.168.68.68, omarchy.local).
+- Responsive mobile layout for 360 px portrait (Galaxy S8): scrollable nav,
+  single-column cards, horizontal table scroll, hidden low-value columns.
+- Shipped, imported and left **inactive** three n8n workflows: provider monitor,
+  quota manager and daily report; all read from `/v1/usage` only.
+- Added 12 unit tests and a 17-check live acceptance script (all passing).
+
+### Fixed in Phase 2
+
+- `/admin/api/usage` 500 caused by a leftover reserved-word `ORDER BY ... window`.
+- Container DNS failure from a dead `192.168.0.1` nameserver (host pinning plus
+  explicit compose `dns:` entries).
+- nginx 502 after api recreation (static upstream IP).
+- litellm/n8n not restarting after a docker daemon restart.
+
 ## 2026-11-25
 
 - Verified automatic startup after a real power cycle: systemd reached

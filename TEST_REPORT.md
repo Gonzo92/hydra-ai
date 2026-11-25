@@ -1,59 +1,108 @@
 # Test report
 
-Environment: Raspberry Pi 5 rev 1.1, 8 GB, aarch64, kernel `6.18.60-1-rpi`,
-Omarchy (Arch-based), headless. Date: 2026-11-24.
+Host: Raspberry Pi 5 rev 1.1, 8 GB, aarch64, kernel `6.18.60-1-rpi`, headless.
 
-Evidence below is copied from command output during this deployment.
+## Phase 1 — deployment (2026-11-24)
 
 | # | Test | Result | Evidence |
 | --- | --- | --- | --- |
-| 1 | Pi reachable | PASS | `ping 192.168.68.68` OK, SSH port 22 open, `AUTOKEY_OK / omarchy / gonzo / aarch64` |
-| 2 | ARM64 compatibility | PASS | every image reports `arm64` in its manifest; `docker info` → `arch=aarch64` |
-| 3 | Service startup | PASS | `api healthy, db healthy, litellm healthy, mock healthy, web healthy, n8n up` |
-| 4 | Dashboard | PASS | `GET /` → `200`; `GET /healthz` → `{"status":"ok"}` |
-| 5 | API authentication | PASS | `/v1/chat/completions` without key → `http=401`; `/admin/api/overview` without cookie → `http=401` |
-| 6 | Admin login | PASS | `POST /admin/api/login` → `login=200`; overview returns data with cookie |
-| 7 | Provider registry | PASS | 13 entries enumerated; only `mock` + `pollinations` routable |
-| 8 | **Real free inference** | PASS | model `pollinations/openai` → content `HYDRA_REAL_FREE_OK`, `zero_cost: true`, `usage.total_tokens: 350`, latency 2333 ms |
-| 9 | Automatic fallback | PASS | mock forced to 429 → request completed via `pollinations` with `FALLOVER_OK`; ledger shows `mock 429` then `pollinations 200` |
-| 10 | Rate-limit handling | PASS | Pollinations `402 FREE_LIMIT` parsed; `Retry after 21s` turned into cooldown; `provider_state.consecutive_errors` incremented |
-| 11 | Paid model blocked | PASS | `model: llm7/gpt-4o-mini` → `http=503` `hydra_no_capacity`, zero outbound requests |
-| 12 | Unknown model blocked | PASS | `model: openai/gpt-4o` → `http=503`; registry has no such routable entry |
-| 13 | Streaming | PASS | `stream:true` returned incremental `chat.completion.chunk` SSE frames |
-| 14 | Deduplication | PASS | identical request twice: first `deduplicated:false`, second `deduplicated:true` |
-| 15 | Persistent queue | PASS | `POST /v1/tasks` → `202 queued`; after 10 s `GET /v1/tasks/{id}` → `status: done`, `attempts: 1` |
-| 16 | Data persistence (restart) | PASS | after `docker compose restart`, `persisted_requests = 13`, `/health` → `ok`, `eligible_models: 2` |
-| 17 | Backup + restore | PASS | archive `8.0K`, decrypt OK, `pg_restore` into `hydra_restore_test` → `tables = 6`, `request_rows = 13`, then dropped |
-| 18 | Secret protection | PASS | keys encrypted (Fernet); browser receives only `abc...yz` mask; `.env` 0600; `secrets/` 0700 |
-| 19 | Firewall | PASS | `ufw` active, default deny incoming, six rules limited to `192.168.68.0/22` and `100.64.0.0/10` |
-| 20 | SSH hardening | PASS | password auth disabled, root login disabled, fresh session with key only still works |
-| 21 | n8n integration | PASS | `http://192.168.68.68:5678/` → `200`; workflows ship inactive |
-| 22 | Resource consumption | PASS | RAM `2690 MB / 7940 MB` used, disk `9.5 GB / 30 GB` (33%), load `0.73`, temp `30.9 °C` at idle |
-| 23 | Autostart after reboot | PASS | power-cycled Pi: `systemd` startup 12.053 s, all six containers came back with `restarts=0`, `/health` ok, `request_log` still 13 rows. Caveat: the RTC was stale at boot (Docker recorded `StartedAt` 04:32Z, then NTP corrected the clock to 17:38Z), so Docker's relative "Up 13 hours" display is misleading — see note below. |
+| 1 | Pi reachable | PASS | ping OK, SSH 22 open, `omarchy / gonzo / aarch64` |
+| 2 | ARM64 compatibility | PASS | all images expose `arm64`; `docker info` → `aarch64` |
+| 3 | Service startup | PASS | api, db, litellm, mock, web, n8n healthy |
+| 4 | Dashboard | PASS | `/` → 200, `/healthz` → `{"status":"ok"}` |
+| 5 | API authentication | PASS | no key → 401 on `/v1/*` and `/admin/api/*` |
+| 6 | Real free inference | PASS | `pollinations/openai` → `HYDRA_REAL_FREE_OK`, 350 tokens |
+| 7 | Automatic fallback | PASS | mock 429 → completed via pollinations (`FALLOVER_OK`) |
+| 8 | Rate-limit handling | PASS | 402 parsed, `Retry after 21s` → cooldown |
+| 9 | Paid model blocked | PASS | `llm7/gpt-4o-mini` → 503, no outbound call |
+| 10 | Unknown model blocked | PASS | `openai/gpt-4o` → 503 |
+| 11 | Streaming | PASS | incremental `chat.completion.chunk` frames |
+| 12 | Deduplication | PASS | second identical request → `deduplicated: true` |
+| 13 | Persistent queue | PASS | `queued` → `done`, attempts 1 |
+| 14 | Persistence across restart | PASS | 13 ledger rows survived |
+| 15 | Backup + restore | PASS | encrypted dump restored into throwaway DB (6 tables, 13 rows) |
+| 16 | Firewall / SSH | PASS | ufw deny-incoming; key-only SSH |
+| 17 | Autostart after reboot | PASS | systemd 12 s, all containers `restarts=0`, data intact |
 
-## Explicitly not claimed
+## Phase 2 — provider activation & quota intelligence (2026-11-25)
 
-- Memory limits are **not** enforced: this kernel exposes cgroup v2 controllers
-  `cpuset/cpu/io/pids` only. `mem_limit` would be silently discarded, so it is
-  absent from the compose file by design. This is a documented limitation, not a
-  pass.
-- Quota figures are local estimates unless a provider returns `usage`. The
-  dashboard labels the source (`estimated` / `provider`) and never invents
-  remaining quota.
-- Only two providers are verified free. The other eleven are integrated but
-  blocked until pricing is confirmed from official documentation.
+### Unit tests — `api/tests/test_phase2.py` (12 passed, 0.21 s)
 
-## Clock skew at boot (observed 2026-11-25)
+```
+12 passed in 0.21s
+```
 
-The Pi''s RTC reported a time roughly 13 hours behind reality after the power cycle.
-Containers started while the clock was wrong, so `docker compose ps` shows an inflated
-relative uptime until they are recreated. `timedatectl` shows NTP active and the clock
-synchronised; this is a cosmetic reporting artifact, not a service failure. To normalise the
-display: `docker compose up -d --force-recreate`.
+Covered: duration parsing (`1m30s`, `500ms`, epoch, ISO), silent-provider →
+`None`, OpenAI-style `x-ratelimit-*` parsing, `Retry-After` only, missing fields
+stay `None`, confidence mapping, synthetic exclusion, OpenRouter `:free` rule,
+unknown pricing blocked, paid/payment-method blocked, `extra_env_required`.
 
-## Notes on methodology
+Run command (note the explicit DNS, see the incident below):
 
-- Failure paths were exercised with the local `mock` provider so that testing
-  did not burn free provider quota. The only external calls were two real
-  Pollinations requests, spaced beyond its 45 s anonymous limit.
-- No test asserted PASS without captured output.
+```bash
+docker run --rm --dns 1.1.1.1 -v /opt/hydra/api:/src -w /src hydra-api:local \
+  sh -c 'pip install -q pytest && python -m pytest -q tests'
+```
+
+### Live acceptance — `acceptance-phase2.sh` (17/17 PASS)
+
+| Check | Result |
+| --- | --- |
+| `/v1/usage` without key → 401 | PASS |
+| `/v1/usage` with full API key → 200, `scope=api` | PASS |
+| `/v1/usage` with usage key → 200, `scope=usage` | PASS |
+| garbage key → 401 | PASS |
+| payload has providers / totals / system / policy | PASS |
+| no fabricated quota (estimated+unknown expose no limits) | PASS |
+| mock absent from `/v1/usage` by default | PASS |
+| mock present only with `include_synthetic=1`, flagged | PASS |
+| aliases never include synthetic provider | PASS |
+| exact `mock/mock-chat` still routable for tests | PASS |
+| real inference → `provider=pollinations`, `zero_cost=true`, 3677 ms | PASS |
+| TLS `https://…:8443/healthz` → 200 | PASS |
+| mobile breakpoint present in CSS | PASS |
+| 3 workflows imported | PASS |
+| all workflows inactive | PASS |
+| existing services healthy | PASS |
+| synthetic counters excluded from real totals (`synthetic=10`, real=6 at run time) | PASS |
+
+`SUMMARY: pass=17 fail=0`
+
+### n8n read-only scope
+
+Executed from inside the n8n container with its own key:
+
+```
+scope: usage
+routable_providers: 1
+requests_24h: 7   tokens_24h: 1041
+queued: 0 running: 0
+providers: 12
+PASS  n8n can read /v1/usage with its own scoped key
+```
+
+## Incidents found and fixed during Phase 2
+
+1. **`/admin/api/usage` returned 500** — a leftover `ORDER BY ... window` survived
+   the reserved-word rename. Fixed to `window_kind`; all admin endpoints now 200.
+2. **Container DNS broke** — the host resolv.conf listed a dead `192.168.0.1`
+   before `192.168.68.1`; Docker's embedded resolver timed out on it. Fixed by
+   pinning DNS on the NetworkManager connection and by setting explicit `dns:` for
+   api, mock, litellm and n8n in compose.
+3. **nginx returned 502 after an api recreate** — static `proxy_pass http://api:8000`
+   cached the old container IP. Replaced with a `resolver` + `upstream … resolve`
+   block so nginx re-resolves the container address.
+4. **litellm and n8n did not return after `systemctl restart docker`** — clean
+   exit (0) is not restarted by `unless-stopped`. They were started again with
+   `docker compose up -d` / `--profile automation up -d n8n`.
+
+## Not claimed
+
+- Memory limits are not enforced: the kernel exposes cgroup v2 controllers
+  `cpuset/cpu/io/pids` only, so `mem_limit` would be discarded.
+- Pollinations reported no quota headers, so `quota_snapshot` is empty for it and
+  its quota source is `estimated`. Header parsing is proven by unit tests, not by
+  a live provider, because no configured provider emits them.
+- n8n engine execution of the imported workflows is pending an owner account;
+  the exact HTTP call the node makes was verified manually instead.
+- Postgres 16 is below n8n 2.x's supported range (warning only at this time).

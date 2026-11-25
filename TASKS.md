@@ -2,6 +2,17 @@
 
 ## Done
 
+- [x] Phase 2: read-only `/v1/usage` with scoped `HYDRA_USAGE_KEY`
+- [x] Quota intelligence with provider/estimated/unknown provenance + confidence
+- [x] Quota header parsing (`x-ratelimit-*`, `Retry-After`, duration/epoch/ISO)
+- [x] Synthetic mock isolation from routing, `/v1/usage` and statistics
+- [x] Provider reclassification (Cerebras/Mistral/Cohere blocked, OpenRouter `:free`, Cloudflare dual credential)
+- [x] Pollinations revalidated 2026-11-25
+- [x] Three n8n workflows imported and inactive
+- [x] TLS on 8443, DNS fix, nginx dynamic upstream
+- [x] Mobile layout for 360 px portrait
+- [x] 12 unit tests + 17 live acceptance checks passing
+
 - [x] Locate the Pi: `192.168.68.68`, MAC `2C:CF:67:BF:78:BF`, mDNS `omarchy.local`
 - [x] Confirm USB-C is power-only (Pi 5) — data path is LAN
 - [x] Establish key-only SSH as `gonzo`
@@ -22,11 +33,18 @@
 
 ## Next
 
-- [x] Reboot test — PASS on 2026-11-25: systemd 12 s, all containers auto-started, data intact (RTC skew noted in TEST_REPORT)
-- [ ] Add verified free providers: Groq, Cerebras, Gemini, Mistral, OpenRouter `:free`, SambaNova, Cloudflare
-- [ ] Decide on commercial-use policy for Pollinations (unknown terms)
-- [ ] Import and activate n8n workflows (stub ships; activation is an operator decision) (provider monitor, quota manager, dispatcher, daily report)
-- [ ] Research engine + market scanner workflows, with untrusted-content handling
-- [ ] Optional: join the tailnet for phone/laptop access
-- [ ] Optional: migrate storage from SD to NVMe
-- [ ] Optional: enable `fail2ban` and unattended security updates with a fixed snapshot policy
+- [ ] **Blocker (operator):** create provider API keys — Groq, OpenRouter, Gemini,
+      Cloudflare (token + account id), SambaNova, NVIDIA, Hugging Face, Z.ai.
+      Paste them in **API Credentials**, then verify pricing and flip to
+      `FREE_VERIFIED` per `PROVIDERS.md`.
+- [ ] **Blocker (operator):** set up the n8n owner account, then activate the
+      imported workflows deliberately.
+- [ ] Verify a provider that actually emits `x-ratelimit-*` headers so
+      `quota_snapshot` is populated live (header parser is unit-tested but no
+      configured provider reports them yet).
+- [ ] Upgrade Postgres 16 → 17 before n8n drops compatibility support.
+- [ ] Decide on Pollinations commercial-use terms (`commercial_use: unknown`).
+- [ ] Research engine + market scanner workflows, with untrusted-content handling.
+- [ ] Optional: join the tailnet for phone/laptop access.
+- [ ] Optional: migrate storage from SD to NVMe.
+- [ ] Optional: enable `fail2ban` alongside a pinned snapshot policy.

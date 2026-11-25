@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any
-
-import yaml
+from datetime import datetime, timedelta, timezone
+from typing import Any, Mapping
 
 from .config import settings
 
@@ -17,14 +16,7 @@ STATUSES = {
     "PAID_BLOCKED",
 }
 
-CAPABILITIES = {
-    "auto",
-    "code",
-    "reasoning",
-    "fast",
-    "long-context",
-    "vision",
-}
+CAPABILITIES = {"auto", "code", "reasoning", "fast", "long-context", "vision"}
 
 
 @dataclass
@@ -56,17 +48,20 @@ class Provider:
     name: str
     status: str
     base_url: str
-    auth: str  # none | bearer | header
+    auth: str
     api_key_env: str | None
     api_key_header: str | None
     docs: str
     verified_at: str | None
     zero_cost_guaranteed: bool
     requires_payment_method: bool
-    commercial_use: str  # allowed | restricted | unknown
+    commercial_use: str
     limits: dict[str, Any] = field(default_factory=dict)
     models: list[ModelEntry] = field(default_factory=list)
     notes: str = ""
+    synthetic: bool = False
+    zero_cost_model_suffix: str | None = None
+    extra_env_required: list[str] = field(default_factory=list)
 
     @property
     def needs_key(self) -> bool:
@@ -88,6 +83,8 @@ class Candidate:
 
 
 def _load(path) -> list[Provider]:
+    import yaml
+
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     out: list[Provider] = []
     for p in raw.get("providers", []):
@@ -125,6 +122,9 @@ def _load(path) -> list[Provider]:
                 limits=p.get("limits", {}) or {},
                 models=models,
                 notes=p.get("notes", ""),
+                synthetic=bool(p.get("synthetic", False)),
+                zero_cost_model_suffix=p.get("zero_cost_model_suffix"),
+                extra_env_required=list(p.get("extra_env_required", []) or []),
             )
         )
     return out
@@ -144,6 +144,8 @@ class Registry:
         return next((p for p in self.providers if p.id == provider_id), None)
 
     def key_available(self, provider: Provider, db_key: str | None = None) -> bool:
+        if any(not os.getenv(name) for name in provider.extra_env_required):
+            return False
         if not provider.needs_key:
             return True
         if db_key:
@@ -161,7 +163,10 @@ class Registry:
         enabled: bool = True,
         cooldown: bool = False,
         alias: str = "auto",
+        include_synthetic: bool = False,
     ) -> tuple[bool, str]:
+        if provider.synthetic and not include_synthetic:
+            return False, "synthetic_excluded"
         if not enabled:
             return False, "disabled_in_dashboard"
         if provider.status != "FREE_VERIFIED":
@@ -174,6 +179,8 @@ class Registry:
             return False, "commercial_use_restricted"
         if settings.strict_zero_cost and not model.pricing_known_zero:
             return False, "pricing_unknown"
+        if provider.zero_cost_model_suffix and not model.id.endswith(provider.zero_cost_model_suffix):
+            return False, "not_a_zero_cost_model_id"
         if cooldown:
             return False, "provider_cooldown"
         if not self.key_available(provider, db_key):
@@ -186,3 +193,58 @@ class Registry:
 registry = Registry()
 
 ALIASES = [f"hydra-{c}" for c in CAPABILITIES]
+
+_DURATION_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)", re.IGNORECASE)
+_UNIT_SECONDS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(value: str | None) -> float | None:
+    """Parse '1m30s', '120', '500ms' into seconds."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if re.fullmatch(r"\d+(\.\d+)?", text):
+        return float(text)
+    total = 0.0
+    found = False
+    for amount, unit in _DURATION_RE.findall(text):
+        total += float(amount) * _UNIT_SECONDS[unit.lower()]
+        found = True
+    return total if found else None
+
+
+def reset_to_datetime(value: str | Mapping | None, now: datetime | None = None) -> datetime | None:
+    """Normalise a reset header (duration, ISO-8601, or epoch) into UTC."""
+    if value is None:
+        return None
+    now = now or datetime.now(timezone.utc)
+    if isinstance(value, Mapping):
+        value = value.get("seconds") or value.get("value")
+    text = str(value).strip()
+    if not text:
+        return None
+    if re.fullmatch(r"\d{10,}", text):
+        numeric = float(text)
+        if numeric > 1e11:
+            return datetime.fromtimestamp(numeric / 1000, tz=timezone.utc)
+        if numeric > 1e9:
+            return datetime.fromtimestamp(numeric, tz=timezone.utc)
+    seconds = parse_duration(text)
+    if seconds is not None:
+        return now + timedelta(seconds=seconds)
+    try:
+        numeric = float(text)
+    except ValueError:
+        numeric = None
+    if numeric is not None:
+        if numeric > 1e11:
+            return datetime.fromtimestamp(numeric / 1000, tz=timezone.utc)
+        if numeric > 1e9:
+            return datetime.fromtimestamp(numeric, tz=timezone.utc)
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None

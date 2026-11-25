@@ -30,6 +30,7 @@ generators = {
     "POSTGRES_PASSWORD": lambda: hexkey(18),
     "LITELLM_MASTER_KEY": lambda: "sk-" + hexkey(24),
     "HYDRA_API_KEY": lambda: "sk-hydra-" + hexkey(24),
+    "HYDRA_USAGE_KEY": lambda: "sk-usage-" + hexkey(24),
     "HYDRA_SECRET_KEY": fernet,
     "HYDRA_SESSION_SECRET": lambda: hexkey(32),
     "HYDRA_ADMIN_PASSWORD": password,
@@ -63,8 +64,39 @@ else
   echo ".env already exists, keeping it"
 fi
 
+say "environment keys (migrate existing .env)"
+python3 - <<'PY'
+import base64, os, secrets
+from pathlib import Path
+
+path = Path(".env")
+text = path.read_text()
+lines = text.splitlines()
+present = {ln.split("=", 1)[0] for ln in lines if "=" in ln and not ln.startswith("#")}
+
+needed = {
+    "HYDRA_USAGE_KEY": lambda: "sk-usage-" + secrets.token_hex(24),
+    "HYDRA_SYNTHETIC_ROUTING": lambda: "false",
+    "HYDRA_EXECUTION": lambda: "direct",
+}
+added = []
+for key, gen in needed.items():
+    if key not in present:
+        lines.append(f"{key}={gen()}")
+        added.append(key)
+if added:
+    path.write_text("\n".join(lines) + "\n")
+    print("added:", ", ".join(added))
+else:
+    print("no missing keys")
+PY
+chmod 600 .env
+
 say "litellm config"
 python3 scripts/gen_litellm_config.py
+
+say "tls certificate"
+bash scripts/gen-tls.sh
 
 say "container images"
 docker compose build api

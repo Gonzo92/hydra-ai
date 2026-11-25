@@ -10,7 +10,7 @@ import httpx
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import auth, crypto, orchestrator, system, tasks
+from . import auth, crypto, orchestrator, reporting, system, tasks
 from .config import settings
 from .db import db
 from .registry import registry
@@ -101,6 +101,26 @@ async def chat_completions(request: Request, payload: dict = Body(...)):
 
     result = await orchestrator.complete(payload, alias, client_name, request_id, only=only)
     return JSONResponse(result, headers={"X-HYDRA-Request": request_id})
+
+
+@app.get("/v1/usage")
+async def usage_readonly(request: Request):
+    """Read-only quota and availability surface for automation (n8n).
+
+    Accepts HYDRA_USAGE_KEY or the full HYDRA_API_KEY. Never mutates state.
+    """
+    scope = auth.require_usage_key(request)
+    include_synthetic = request.query_params.get("include_synthetic", "").lower() in {"1", "true", "yes"}
+    payload = reporting.build_usage_payload(include_synthetic=include_synthetic)
+    payload["scope"] = scope
+    return payload
+
+
+@app.get("/admin/api/quotas")
+async def admin_quotas(request: Request):
+    auth.require_admin(request)
+    include_synthetic = request.query_params.get("include_synthetic", "").lower() in {"1", "true", "yes"}
+    return reporting.build_usage_payload(include_synthetic=include_synthetic)
 
 
 @app.post("/v1/tasks")
@@ -195,7 +215,7 @@ async def overview(request: Request):
         "SELECT count(*) AS requests, coalesce(sum(total_tokens),0) AS tokens, "
         "avg(latency_ms)::int AS avg_latency, "
         "count(*) FILTER (WHERE ok = false) AS failures "
-        "FROM request_log WHERE ts >= date_trunc('day', now())"
+        "FROM request_log WHERE ts >= date_trunc('day', now()) AND synthetic = false"
     ) or {}
     queued = db.fetch_one("SELECT count(*) AS n FROM task_queue WHERE status = 'queued'") or {"n": 0}
     running = db.fetch_one("SELECT count(*) AS n FROM task_queue WHERE status = 'running'") or {"n": 0}
@@ -369,11 +389,11 @@ async def usage(request: Request):
     per_provider = db.fetch_all(
         "SELECT provider, count(*) AS requests, coalesce(sum(total_tokens),0) AS tokens, "
         "avg(latency_ms)::int AS avg_latency, count(*) FILTER (WHERE ok=false) AS failures "
-        "FROM request_log WHERE ts > now() - interval '24 hours' GROUP BY provider ORDER BY requests DESC"
+        "FROM request_log WHERE ts > now() - interval '24 hours' AND synthetic = false GROUP BY provider ORDER BY requests DESC"
     )
     hourly = db.fetch_all(
         "SELECT date_trunc('hour', ts) AS hour, count(*) AS requests, coalesce(sum(total_tokens),0) AS tokens "
-        "FROM request_log WHERE ts > now() - interval '24 hours' GROUP BY 1 ORDER BY 1"
+        "FROM request_log WHERE ts > now() - interval '24 hours' AND synthetic = false GROUP BY 1 ORDER BY 1"
     )
     quota = db.fetch_all("SELECT * FROM quota_window ORDER BY provider_id, window_kind")
     for row in hourly:
@@ -395,7 +415,7 @@ async def recent_requests(request: Request, limit: int = 50):
     limit = max(1, min(limit, 200))
     rows = db.fetch_all(
         "SELECT id, ts, alias, provider, model, status, ok, latency_ms, total_tokens, tokens_source, "
-        "stream, client, error FROM request_log ORDER BY ts DESC LIMIT %s",
+        "stream, client, error, synthetic FROM request_log ORDER BY ts DESC LIMIT %s",
         (limit,),
     )
     for r in rows:
@@ -461,6 +481,6 @@ async def benchmarks(request: Request):
     rows = db.fetch_all(
         "SELECT provider, model, count(*) AS samples, avg(latency_ms)::int AS avg_latency, "
         "count(*) FILTER (WHERE ok) AS successes FROM request_log "
-        "WHERE ts > now() - interval '7 days' GROUP BY provider, model ORDER BY avg_latency NULLS LAST"
+        "WHERE ts > now() - interval '7 days' AND synthetic = false GROUP BY provider, model ORDER BY avg_latency NULLS LAST"
     )
     return {"results": rows, "note": "Derived from real request history, not synthetic benchmarks."}

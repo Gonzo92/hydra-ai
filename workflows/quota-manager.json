@@ -1,0 +1,86 @@
+{
+  "name": "HYDRA quota manager (read-only)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "b2c3d4e5-2001-4000-8000-000000000001",
+      "name": "Every 30 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://api:8000/v1/usage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.HYDRA_USAGE_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "b2c3d4e5-2002-4000-8000-000000000002",
+      "name": "GET /v1/usage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Read-only summary. No inference, no writes, no quota spending.\nconst d = $input.first().json;\nconst providers = (d.providers || []).map((p) => ({\n  id: p.id,\n  availability: p.availability,\n  source: p.quota.source,\n  confidence: p.quota.confidence,\n  remaining: p.quota.requests_remaining,\n  limit: p.quota.requests_limit,\n  resetInSeconds: p.quota.reset_in_seconds,\n  cooldownSecondsLeft: p.cooldown_seconds_left,\n}));\nreturn [{ json: {\n  generated_at: d.generated_at,\n  routable_providers: d.policy.routable_providers,\n  queued_tasks: d.totals.queued_tasks,\n  running_tasks: d.totals.running_tasks,\n  cooldown: providers.filter((p) => p.availability === 'cooldown'),\n  not_configured: providers.filter((p) => p.availability === 'not_configured').map((p) => p.id),\n  provider_quota: providers,\n} }];"
+      },
+      "id": "b2c3d4e5-2003-4000-8000-000000000003",
+      "name": "Summarise eligibility",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 300]
+    }
+  ],
+  "connections": {
+    "Every 30 minutes": {
+      "main": [
+        [
+          {
+            "node": "GET /v1/usage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET /v1/usage": {
+      "main": [
+        [
+          {
+            "node": "Summarise eligibility",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

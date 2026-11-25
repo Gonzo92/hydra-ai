@@ -47,16 +47,48 @@ async function api(path, options = {}) {
 }
 
 function fmtInt(n) { return Number(n || 0).toLocaleString("en-US"); }
-function fmtMs(n) { return n ? `${fmtInt(n)} ms` : "â€”"; }
-function fmtPct(n) { return n === null || n === undefined ? "â€”" : `${n}%`; }
-function fmtBytesGb(kb) { return kb ? `${(kb / 1048576).toFixed(2)} GB` : "â€”"; }
+function fmtMs(n) { return n ? `${fmtInt(n)} ms` : "—"; }
+function fmtPct(n) { return n === null || n === undefined ? "—" : `${n}%`; }
+function fmtCountdown(sec) {
+  if (sec === null || sec === undefined) return "—";
+  if (sec <= 0) return "now";
+  const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  if (d) return `${d}d ${h}h`;
+  if (h) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m) return `${m}m ${String(s).padStart(2, "0")}s`;
+  return `${s}s`;
+}
+function availClass(a) {
+  if (a === "up") return "ok";
+  if (a === "cooldown" || a === "not_configured" || a === "idle") return "warn";
+  return "dim";
+}
+function quotaTiles(providers) {
+  if (!providers.length) return `<div class="empty">no providers configured</div>`;
+  return `<div class="prov-grid">${providers.map((p) => `
+    <div class="prov-tile">
+      <div class="head">
+        <span class="name" title="${esc(p.name)}">${esc(p.id)}</span>
+        <span class="pill ${availClass(p.availability)}">${esc(p.availability)}</span>
+      </div>
+      <div class="quota-line">
+        <span class="quota-num">${p.quota.requests_remaining === null ? "—" : fmtInt(p.quota.requests_remaining)}</span>
+        <span class="quota-sub">/ ${p.quota.requests_limit === null ? "unknown" : fmtInt(p.quota.requests_limit)} req</span>
+      </div>
+      <div class="quota-sub">reset <span class="countdown">${fmtCountdown(p.quota.reset_in_seconds)}</span>
+        · <span class="source-chip ${esc(p.quota.source)}">${esc(p.quota.source)}</span></div>
+      <div class="quota-sub">24h ${fmtInt((p.models || []).reduce((a, m) => a + ((m.usage_24h && m.usage_24h.tokens) || 0), 0))} tok${p.last_latency_ms ? ` · ${fmtMs(p.last_latency_ms)}` : ""}</div>
+    </div>`).join("")}</div>`;
+}
+function fmtBytesGb(kb) { return kb ? `${(kb / 1048576).toFixed(2)} GB` : "—"; }
 function fmtTime(iso) {
-  if (!iso) return "â€”";
+  if (!iso) return "—";
   const d = new Date(iso);
   return d.toLocaleTimeString("en-GB", { hour12: false });
 }
 function fmtDateTime(iso) {
-  if (!iso) return "â€”";
+  if (!iso) return "—";
   return new Date(iso).toLocaleString("en-GB", { hour12: false });
 }
 
@@ -173,7 +205,11 @@ async function load(page, silent = false) {
 /* ---------------------------------------------------------------- overview */
 
 async function renderOverview(silent) {
-  const [ov, health] = await Promise.all([api("/admin/api/overview"), api("/health")]);
+  const [ov, health, quotas] = await Promise.all([
+    api("/admin/api/overview"),
+    api("/health"),
+    api("/admin/api/quotas"),
+  ]);
   const sys = ov.system || {};
   const mem = sys.memory || {};
   const temp = sys.temperature_c;
@@ -194,22 +230,22 @@ async function renderOverview(silent) {
     <div style="height:12px"></div>
     <div class="grid g4">
       ${metricCard("Queued tasks", fmtInt(ov.queued_tasks), `${fmtInt(ov.running_tasks)} running`) }
-      ${metricCard("CPU", fmtPct(sys.cpu_percent), `${sys.cpu_count || 0} cores Â· load ${(sys.load || []).map((x) => x.toFixed(2)).join(" ") || "â€”"}`, sys.cpu_percent) }
+      ${metricCard("CPU", fmtPct(sys.cpu_percent), `${sys.cpu_count || 0} cores · load ${(sys.load || []).map((x) => x.toFixed(2)).join(" ") || "—"}`, sys.cpu_percent) }
       ${metricCard("Memory", fmtPct(mem.percent), `${fmtBytesGb(mem.used_kb)} / ${fmtBytesGb(mem.total_kb)}`, mem.percent) }
-      ${metricCard("Temperature", temp === null || temp === undefined ? "â€”" : `${temp} Â°C`, temp > 75 ? "thermal pressure" : "within range", temp ? Math.min(100, temp) : 0) }
+      ${metricCard("Temperature", temp === null || temp === undefined ? "—" : `${temp} °C`, temp > 75 ? "thermal pressure" : "within range", temp ? Math.min(100, temp) : 0) }
     </div>
     <div style="height:12px"></div>
     <div class="grid g3">
       <div class="card">
         <h2>Storage</h2>
-        <div class="metric">${sys.disk && sys.disk.percent !== null ? sys.disk.percent + "<small>%</small>" : "â€”"}</div>
-        <div class="metric-label">${sys.disk ? `${sys.disk.used_gb} GB used of ${sys.disk.total_gb} GB Â· ${sys.disk.free_gb} GB free` : "unavailable"}</div>
+        <div class="metric">${sys.disk && sys.disk.percent !== null ? sys.disk.percent + "<small>%</small>" : "—"}</div>
+        <div class="metric-label">${sys.disk ? `${sys.disk.used_gb} GB used of ${sys.disk.total_gb} GB · ${sys.disk.free_gb} GB free` : "unavailable"}</div>
         ${bar(sys.disk ? sys.disk.percent : 0)}
       </div>
       <div class="card">
         <h2>Uptime</h2>
-        <div class="metric">${esc(sys.uptime_text || "â€”")}</div>
-        <div class="metric-label">swap ${sys.swap ? fmtBytesGb(sys.swap.used_kb) : "â€”"} in use</div>
+        <div class="metric">${esc(sys.uptime_text || "—")}</div>
+        <div class="metric-label">swap ${sys.swap ? fmtBytesGb(sys.swap.used_kb) : "—"} in use</div>
       </div>
       <div class="card">
         <h2>Zero-cost policy</h2>
@@ -220,7 +256,14 @@ async function renderOverview(silent) {
     </div>
     <div style="height:12px"></div>
     <div class="card">
+      <h2>Quota &amp; availability <span class="dim small mono">${esc((quotas.totals || {}).queued_tasks ?? 0)} queued · ${esc((quotas.totals || {}).running_tasks ?? 0)} running</span></h2>
+      ${quotaTiles((quotas.providers || []).filter((p) => p.status === "FREE_VERIFIED" || p.availability !== "not_verified"))}
+      <div class="small dim" style="margin-top:10px">Sources: <span class="source-chip provider">provider</span> headers, <span class="source-chip estimated">estimated</span> local ledger, <span class="source-chip unknown">unknown</span> nothing reported. Missing values stay empty.</div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
       <h2>Provider health <span class="dim small mono">${esc(new Date().toLocaleTimeString("en-GB", { hour12: false }))}</span></h2>
+      <div class="table-scroll">
       <table>
         <thead><tr><th>Provider</th><th>Status</th><th>Enabled</th><th>Last success</th><th class="num">Latency</th><th>Error streak</th></tr></thead>
         <tbody>
@@ -235,6 +278,7 @@ async function renderOverview(silent) {
             </tr>`).join("") || `<tr><td colspan="6" class="empty">registry empty</td></tr>`}
         </tbody>
       </table>
+      </div>
     </div>
   `;
 }
@@ -271,10 +315,10 @@ async function renderProviders() {
               </td>
               <td>${statusTag(p.status)}</td>
               <td>${p.needs_key ? (p.has_key ? '<span class="tag free">set</span>' : '<span class="tag off">missing</span>') : '<span class="tag dim">none</span>'}</td>
-              <td class="small mono">${p.routable_models.length ? esc(p.routable_models.join(", ")) : '<span class="dim">â€”</span>'}</td>
-              <td class="small mono">${p.cooldown_until ? esc(fmtDateTime(p.cooldown_until)) : '<span class="dim">â€”</span>'}</td>
+              <td class="small mono">${p.routable_models.length ? esc(p.routable_models.join(", ")) : '<span class="dim">—</span>'}</td>
+              <td class="small mono">${p.cooldown_until ? esc(fmtDateTime(p.cooldown_until)) : '<span class="dim">—</span>'}</td>
               <td class="num mono">${esc(fmtMs(p.last_latency_ms))}</td>
-              <td class="small truncate" title="${esc(p.last_error || "")}">${p.last_error ? esc(p.last_error) : '<span class="dim">â€”</span>'}</td>
+              <td class="small truncate" title="${esc(p.last_error || "")}">${p.last_error ? esc(p.last_error) : '<span class="dim">—</span>'}</td>
               <td class="num">
                 <button class="btn small" data-act="toggle" data-id="${esc(p.id)}" data-on="${p.enabled ? "1" : "0"}">${p.enabled ? "Disable" : "Enable"}</button>
                 <button class="btn small" data-act="probe" data-id="${esc(p.id)}">Probe</button>
@@ -287,12 +331,12 @@ async function renderProviders() {
     <div class="grid g2">
       <div class="card">
         <h2>Notes</h2>
-        ${data.providers.filter((p) => p.notes).map((p) => `<div class="small" style="margin-bottom:8px"><span class="mono">${esc(p.id)}</span> â€” ${esc(p.notes)}</div>`).join("")}
+        ${data.providers.filter((p) => p.notes).map((p) => `<div class="small" style="margin-bottom:8px"><span class="mono">${esc(p.id)}</span> — ${esc(p.notes)}</div>`).join("")}
       </div>
       <div class="card">
         <h2>Documentation</h2>
         <div class="small" style="display:grid;gap:6px">
-          ${data.providers.map((p) => p.docs ? `<div><span class="mono">${esc(p.id)}</span> â€” <a href="${esc(p.docs)}" target="_blank" rel="noreferrer noopener">${esc(p.docs)}</a></div>` : "").join("")}
+          ${data.providers.map((p) => p.docs ? `<div><span class="mono">${esc(p.id)}</span> — <a href="${esc(p.docs)}" target="_blank" rel="noreferrer noopener">${esc(p.docs)}</a></div>` : "").join("")}
         </div>
       </div>
     </div>
@@ -340,7 +384,7 @@ async function renderModels() {
             <tr>
               <td class="mono">${esc(m.id)}</td>
               <td class="small">${m.capabilities.map((c) => `<span class="tag">${esc(c)}</span>`).join(" ")}</td>
-              <td class="num mono">${m.context ? fmtInt(m.context) : "â€”"}</td>
+              <td class="num mono">${m.context ? fmtInt(m.context) : "—"}</td>
               <td>${m.tools ? "yes" : '<span class="dim">no</span>'}</td>
               <td>${m.vision ? "yes" : '<span class="dim">no</span>'}</td>
               <td class="num mono">${m.pricing_input_per_1m === null ? "unknown" : m.pricing_input_per_1m} / ${m.pricing_output_per_1m === null ? "unknown" : m.pricing_output_per_1m}</td>
@@ -355,43 +399,72 @@ async function renderModels() {
 /* ---------------------------------------------------------------- usage */
 
 async function renderUsage() {
-  const data = await api("/admin/api/usage");
+  const [data, quotas] = await Promise.all([api("/admin/api/usage"), api("/admin/api/quotas")]);
   const maxHour = Math.max(1, ...data.hourly.map((h) => h.requests));
   $("#page-usage").innerHTML = `
+    <div class="card">
+      <h2>Quota intelligence <span class="dim small mono">confidence &amp; provenance</span></h2>
+      ${quotaTiles(quotas.providers || [])}
+      <div class="table-scroll" style="margin-top:12px">
+      <table>
+        <thead><tr><th>Provider</th><th>Availability</th><th>Source</th><th>Confidence</th><th class="num">Remaining</th><th class="num">Limit</th><th>Reset in</th><th class="hide-mobile">Observed</th></tr></thead>
+        <tbody>
+          ${(quotas.providers || []).map((p) => `
+            <tr>
+              <td class="mono">${esc(p.id)}</td>
+              <td><span class="pill ${availClass(p.availability)}">${esc(p.availability)}</span></td>
+              <td><span class="source-chip ${esc(p.quota.source)}">${esc(p.quota.source)}</span></td>
+              <td class="mono small">${esc(p.quota.confidence)}</td>
+              <td class="num mono">${p.quota.requests_remaining === null ? '<span class="dim">unknown</span>' : fmtInt(p.quota.requests_remaining)}</td>
+              <td class="num mono">${p.quota.requests_limit === null ? '<span class="dim">unknown</span>' : fmtInt(p.quota.requests_limit)}</td>
+              <td class="mono small">${fmtCountdown(p.quota.reset_in_seconds)}</td>
+              <td class="mono small hide-mobile">${esc(fmtDateTime(p.quota.observed_at))}</td>
+            </tr>
+            ${p.quota.note ? `<tr><td colspan="8" class="small dim">${esc(p.quota.note)}</td></tr>` : ""}`).join("") || `<tr><td colspan="8" class="empty">no providers</td></tr>`}
+        </tbody>
+      </table>
+      </div>
+    </div>
+    <div style="height:12px"></div>
     <div class="grid g2">
       <div class="card">
-        <h2>Last 24 h by provider</h2>
+        <h2>Last 24 h by provider <span class="dim small mono">real traffic only</span></h2>
+        <div class="table-scroll">
         <table>
           <thead><tr><th>Provider</th><th class="num">Requests</th><th class="num">Tokens</th><th class="num">Avg latency</th><th class="num">Failures</th></tr></thead>
           <tbody>
             ${data.per_provider.map((p) => `
-              <tr><td class="mono">${esc(p.provider || "â€”")}</td><td class="num mono">${fmtInt(p.requests)}</td>
+              <tr><td class="mono">${esc(p.provider || "—")}</td><td class="num mono">${fmtInt(p.requests)}</td>
               <td class="num mono">${fmtInt(p.tokens)}</td><td class="num mono">${fmtMs(p.avg_latency)}</td>
               <td class="num mono">${fmtInt(p.failures)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">no traffic yet</td></tr>`}
           </tbody>
         </table>
+        </div>
+        <div class="small dim" style="margin-top:8px">Synthetic: ${fmtInt((quotas.totals || {}).synthetic_requests_24h || 0)} req / ${fmtInt((quotas.totals || {}).synthetic_tokens_24h || 0)} tok (excluded above)</div>
       </div>
       <div class="card">
         <h2>Requests per hour</h2>
         <div class="spark">
-          ${data.hourly.map((h) => `<i style="height:${Math.max(2, Math.round((h.requests / maxHour) * 46))}px" title="${esc(h.hour)} Â· ${h.requests} req"></i>`).join("") || '<span class="dim small">no data</span>'}
+          ${data.hourly.map((h) => `<i style="height:${Math.max(2, Math.round((h.requests / maxHour) * 46))}px" title="${esc(h.hour)} · ${h.requests} req"></i>`).join("") || '<span class="dim small">no data</span>'}
         </div>
-        <div class="metric-label">Peak ${maxHour} req/h Â· ${data.hourly.length} buckets</div>
+        <div class="metric-label">Peak ${maxHour} req/h · ${data.hourly.length} buckets</div>
       </div>
     </div>
     <div style="height:12px"></div>
     <div class="card">
-      <h2>Quota ledger</h2>
+      <h2>Local ledger (rolling)</h2>
+      <div class="table-scroll">
       <table>
-        <thead><tr><th>Provider</th><th>window_kind</th><th class="num">Requests</th><th class="num">Tokens</th><th>Source</th><th>Reset</th><th>Updated</th></tr></thead>
+        <thead><tr><th>Provider</th><th>Window</th><th class="num">Requests</th><th class="num">Tokens</th><th>Source</th><th class="hide-mobile">Updated</th></tr></thead>
         <tbody>
           ${data.quota.map((q) => `
             <tr><td class="mono">${esc(q.provider_id)}</td><td class="mono">${esc(q.window_kind)}</td>
             <td class="num mono">${fmtInt(q.used_requests)}</td><td class="num mono">${fmtInt(q.used_tokens)}</td>
             <td><span class="tag ${q.source === "provider" ? "free" : "cfg"}">${esc(q.source)}</span></td>
-            <td class="small mono">${esc(fmtDateTime(q.reset_at))}</td><td class="small mono">${esc(fmtDateTime(q.updated_at))}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">ledger empty</td></tr>`}
+            <td class="small mono hide-mobile">${esc(fmtDateTime(q.updated_at))}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">ledger empty</td></tr>`}
         </tbody>
       </table>
+      </div>
       <div class="small dim" style="margin-top:10px">${esc(data.quota_note)}</div>
     </div>
   `;
@@ -404,22 +477,22 @@ async function renderRequests() {
   $("#page-requests").innerHTML = `
     <div class="card">
       <h2>Recent traffic <span class="dim small mono">${data.requests.length} rows</span></h2>
-      <div style="overflow-x:auto">
+      <div class="table-scroll">
       <table>
-        <thead><tr><th>Time</th><th>Alias</th><th>Provider</th><th>Model</th><th class="num">Status</th><th class="num">Latency</th><th class="num">Tokens</th><th>Src</th><th>Client</th><th>Error</th></tr></thead>
+        <thead><tr><th>Time</th><th>Alias</th><th>Provider</th><th>Model</th><th class="num">Status</th><th class="num">Latency</th><th class="num">Tokens</th><th class="hide-mobile">Src</th><th class="hide-mobile">Client</th><th class="hide-mobile">Error</th></tr></thead>
         <tbody>
           ${data.requests.map((r) => `
             <tr>
               <td class="mono small">${esc(fmtTime(r.ts))}</td>
-              <td class="mono small">hydra-${esc(r.alias || "auto")}</td>
-              <td class="mono small">${esc(r.provider || "â€”")}</td>
-              <td class="mono small">${esc(r.model || "â€”")}</td>
-              <td class="num mono ${r.ok ? "" : ""}"><span class="tag ${r.ok ? "free" : "paid"}">${esc(r.status || "â€”")}</span></td>
+              <td class="mono small">hydra-${esc(r.alias || "auto")}${r.synthetic ? ' <span class="tag off">syn</span>' : ""}</td>
+              <td class="mono small">${esc(r.provider || "—")}</td>
+              <td class="mono small">${esc(r.model || "—")}</td>
+              <td class="num mono ${r.ok ? "" : ""}"><span class="tag ${r.ok ? "free" : "paid"}">${esc(r.status || "—")}</span></td>
               <td class="num mono">${esc(fmtMs(r.latency_ms))}</td>
-              <td class="num mono">${r.total_tokens ? fmtInt(r.total_tokens) : "â€”"}</td>
-              <td class="small mono dim">${esc(r.tokens_source || "â€”")}</td>
-              <td class="small mono dim">${esc(r.client || "â€”")}</td>
-              <td class="small truncate" title="${esc(r.error || "")}">${r.error ? esc(r.error.slice(0, 60)) : ""}</td>
+              <td class="num mono">${r.total_tokens ? fmtInt(r.total_tokens) : "—"}</td>
+              <td class="small mono dim hide-mobile">${esc(r.tokens_source || "—")}</td>
+              <td class="small mono dim hide-mobile">${esc(r.client || "—")}</td>
+              <td class="small truncate hide-mobile" title="${esc(r.error || "")}">${r.error ? esc(r.error.slice(0, 60)) : ""}</td>
             </tr>`).join("") || `<tr><td colspan="10" class="empty">no requests recorded</td></tr>`}
         </tbody>
       </table>
@@ -443,6 +516,7 @@ async function renderQueue() {
     <div style="height:12px"></div>
     <div class="card">
       <h2>Tasks</h2>
+      <div class="table-scroll">
       <table>
         <thead><tr><th>Task</th><th>Status</th><th>Alias</th><th class="num">Attempts</th><th>Created</th><th>Next attempt</th><th>Error</th></tr></thead>
         <tbody>
@@ -458,6 +532,7 @@ async function renderQueue() {
             </tr>`).join("") || `<tr><td colspan="7" class="empty">queue empty</td></tr>`}
         </tbody>
       </table>
+      </div>
     </div>
   `;
 }
@@ -470,7 +545,7 @@ async function renderWorkflows() {
       <h2>n8n automation</h2>
       <div class="small" style="line-height:1.7">
         n8n runs as an opt-in compose profile so it never consumes resources until you enable it.
-        Nothing is scheduled by default â€” no recurring inference on a free tier you did not ask for.
+        Nothing is scheduled by default — no recurring inference on a free tier you did not ask for.
       </div>
       <div style="height:12px"></div>
       <pre>cd /opt/hydra
@@ -493,11 +568,11 @@ docker compose --profile automation up -d n8n</pre>
       <div class="card">
         <h2>Planned workflows</h2>
         <div class="small" style="display:grid;gap:8px">
-          <div><span class="mono">provider-monitor</span> â€” reachability only, never inference</div>
-          <div><span class="mono">quota-manager</span> â€” reads the ledger, restores eligibility on reset</div>
-          <div><span class="mono">task-dispatcher</span> â€” drains /v1/tasks queue</div>
-          <div><span class="mono">daily-report</span> â€” summary from real request_log rows</div>
-          <div><span class="mono">research-engine</span> â€” untrusted web input, analysis only</div>
+          <div><span class="mono">provider-monitor</span> — reachability only, never inference</div>
+          <div><span class="mono">quota-manager</span> — reads the ledger, restores eligibility on reset</div>
+          <div><span class="mono">task-dispatcher</span> — drains /v1/tasks queue</div>
+          <div><span class="mono">daily-report</span> — summary from real request_log rows</div>
+          <div><span class="mono">research-engine</span> — untrusted web input, analysis only</div>
         </div>
         <div class="small dim" style="margin-top:10px">Stubs live in /opt/hydra/workflows. Import them manually in n8n; activating them is your decision.</div>
       </div>
@@ -516,7 +591,7 @@ async function renderBenchmarks() {
         <thead><tr><th>Provider</th><th>Model</th><th class="num">Samples</th><th class="num">Success</th><th class="num">Avg latency</th></tr></thead>
         <tbody>
           ${data.results.map((r) => `
-            <tr><td class="mono">${esc(r.provider || "â€”")}</td><td class="mono small">${esc(r.model || "â€”")}</td>
+            <tr><td class="mono">${esc(r.provider || "—")}</td><td class="mono small">${esc(r.model || "—")}</td>
             <td class="num mono">${fmtInt(r.samples)}</td><td class="num mono">${fmtInt(r.successes)}</td>
             <td class="num mono">${fmtMs(r.avg_latency)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">no measurements yet</td></tr>`}
         </tbody>
@@ -534,9 +609,9 @@ async function renderSystem() {
   const swap = sys.swap || {};
   $("#page-system").innerHTML = `
     <div class="grid g4">
-      ${metricCard("CPU", fmtPct(sys.cpu_percent), `${sys.cpu_count} cores Â· load ${(sys.load || []).map((x) => x.toFixed(2)).join(" ")}`, sys.cpu_percent)}
+      ${metricCard("CPU", fmtPct(sys.cpu_percent), `${sys.cpu_count} cores · load ${(sys.load || []).map((x) => x.toFixed(2)).join(" ")}`, sys.cpu_percent)}
       ${metricCard("Memory", fmtPct(mem.percent), `${fmtBytesGb(mem.used_kb)} / ${fmtBytesGb(mem.total_kb)}`, mem.percent)}
-      ${metricCard("Temperature", sys.temperature_c === null ? "â€”" : `${sys.temperature_c} Â°C`, sys.temperature_c > 75 ? "throttling risk" : "within range", sys.temperature_c ? Math.min(100, sys.temperature_c) : 0)}
+      ${metricCard("Temperature", sys.temperature_c === null ? "—" : `${sys.temperature_c} °C`, sys.temperature_c > 75 ? "throttling risk" : "within range", sys.temperature_c ? Math.min(100, sys.temperature_c) : 0)}
       ${metricCard("Disk", fmtPct(sys.disk.percent), `${sys.disk.used_gb} / ${sys.disk.total_gb} GB`, sys.disk.percent)}
     </div>
     <div style="height:12px"></div>
@@ -544,10 +619,10 @@ async function renderSystem() {
       <div class="card">
         <h2>Host</h2>
         <dl class="kv">
-          <dt>Uptime</dt><dd class="mono">${esc(sys.uptime_text || "â€”")}</dd>
+          <dt>Uptime</dt><dd class="mono">${esc(sys.uptime_text || "—")}</dd>
           <dt>Swap used</dt><dd class="mono">${fmtBytesGb(swap.used_kb)} (${fmtPct(swap.percent)})</dd>
           <dt>Disk free</dt><dd class="mono">${sys.disk.free_gb} GB</dd>
-          <dt>Load 1/5/15</dt><dd class="mono">${(sys.load || []).map((x) => x.toFixed(2)).join(" / ") || "â€”"}</dd>
+          <dt>Load 1/5/15</dt><dd class="mono">${(sys.load || []).map((x) => x.toFixed(2)).join(" / ") || "—"}</dd>
         </dl>
       </div>
       <div class="card">
@@ -599,7 +674,7 @@ async function renderCredentials() {
     <div class="card">
       <h2>Registration links</h2>
       <div class="small" style="display:grid;gap:6px">
-        ${needs.map((p) => `<div><span class="mono">${esc(p.id)}</span> â€” <a href="${esc(p.docs)}" target="_blank" rel="noreferrer noopener">${esc(p.docs)}</a></div>`).join("")}
+        ${needs.map((p) => `<div><span class="mono">${esc(p.id)}</span> — <a href="${esc(p.docs)}" target="_blank" rel="noreferrer noopener">${esc(p.docs)}</a></div>`).join("")}
       </div>
     </div>
   `;

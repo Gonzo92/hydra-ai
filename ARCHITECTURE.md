@@ -60,6 +60,35 @@ Therefore:
 
 Both paths only ever see `FREE_VERIFIED` models with proven zero pricing.
 
+## Quota intelligence
+
+Two rules: never invent a number, and always carry provenance.
+
+| Source | Meaning | Confidence |
+| --- | --- | --- |
+| `provider` | Parsed from upstream headers (`x-ratelimit-*`, `Retry-After`) | high |
+| `estimated` | Counted locally in `quota_window`; limits unknown | medium |
+| `unknown` | No traffic and no headers | none |
+
+`quota.parse_quota_headers` understands durations (`1m30s`, `500ms`), epoch
+seconds and milliseconds, and ISO timestamps. Parsed snapshots are stored in
+`quota_snapshot`; failures land in `provider_cooldown_log`. Fields that were not
+reported stay `None` and render as "unknown" in the dashboard.
+
+`GET /v1/usage` (scoped, read-only) and `GET /admin/api/quotas` (session) return
+the same payload: providers, per-model usage, availability
+(`up`/`cooldown`/`not_configured`/`disabled`/`not_verified`), reset countdowns,
+system metrics and totals. `requests_24h` excludes synthetic traffic, which is
+reported separately as `synthetic_requests_24h`.
+
+## Synthetic isolation
+
+The `mock` provider is flagged `synthetic: true`. It is excluded from alias
+routing, from `/v1/models`, from `/v1/usage` and from every statistic. Setting
+`HYDRA_SYNTHETIC_ROUTING=true` (tests only) re-enables it; an exact
+`mock/<model>` request still works so failure paths can be exercised without
+spending real quota. `request_log.synthetic` records which rows are synthetic.
+
 ## Data model
 
 | Table | Purpose |
@@ -68,6 +97,8 @@ Both paths only ever see `FREE_VERIFIED` models with proven zero pricing.
 | `provider_state` | enabled flag, cooldown, error streak, last success/latency |
 | `provider_keys` | Fernet-encrypted provider credentials |
 | `quota_window` | rolling consumption, labelled `estimated` vs `provider` |
+| `quota_snapshot` | last provider-reported quota per provider (headers) |
+| `provider_cooldown_log` | audit trail of every cooldown decision |
 | `task_queue` | async jobs, attempts, next retry, dedupe key |
 | `app_config` | admin argon2 hash and other persisted settings |
 

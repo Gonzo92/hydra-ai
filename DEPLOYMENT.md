@@ -51,6 +51,43 @@ Only the optional LiteLLM path needs:
 docker compose up -d litellm
 ```
 
+## TLS
+
+A self-signed certificate is generated on first deploy into `certs/`
+(SAN: `192.168.68.68`, `omarchy.local`, `localhost`) and served on **8443**.
+Port 8080 stays available for quick LAN access.
+
+```bash
+bash scripts/gen-tls.sh          # idempotent, prints subject and fingerprint
+openssl x509 -in certs/hydra.crt -noout -fingerprint -sha256
+```
+
+The browser will warn once about the self-signed certificate; that is expected.
+Receive it on the phone/laptop once and it will be trusted for the session.
+
+## Usage API for automation
+
+```bash
+UK=$(grep '^HYDRA_USAGE_KEY=' .env | cut -d= -f2)
+curl -s http://127.0.0.1:8080/v1/usage -H "Authorization: Bearer $UK"
+curl -s "http://127.0.0.1:8080/v1/usage?include_synthetic=1" -H "Authorization: Bearer $UK"
+```
+
+The usage key cannot run inference — it is safe to give to n8n.
+
+## n8n workflows
+
+Three read-only workflows ship in `workflows/` and are imported, inactive:
+
+```bash
+for f in provider-monitor quota-manager daily-report; do
+  docker compose exec -T n8n n8n import:workflow --input="/workflows/$f.json"
+done
+```
+
+Create the n8n owner account first (http://192.168.68.68:5678), then activate a
+workflow deliberately. They only call `GET /v1/usage`, which spends no quota.
+
 ## Backup
 
 ```bash
@@ -115,8 +152,10 @@ idempotently at startup (`CREATE TABLE IF NOT EXISTS`).
 
 | Symptom | Check |
 | --- | --- |
-| 502 from nginx | `docker compose ps api`, then API logs |
-| 503 `no_eligible_model` | Providers page — look for `missing_api_key`, `provider_cooldown`, `pricing_unknown` |
+| 502 from nginx | `docker compose ps api`; nginx re-resolves `api` every 10 s, so a 502 means the API is really down |
+| 503 `no_eligible_model` | Providers page — look for `missing_api_key`, `provider_cooldown`, `pricing_unknown`, `synthetic_excluded` |
+| Container DNS fails (`EAI_AGAIN`) | `cat /etc/resolv.conf` on the host must not list unreachable nameservers; api/mock/litellm/n8n pin `192.168.68.1` + `1.1.1.1` in compose |
 | Everything in cooldown | Wait for `cooldown_until`, or Providers → Enable to clear |
 | Dashboard login fails | `cat secrets/admin-password.txt`; hash lives in `app_config` |
 | Disk filling | `docker system df`; backups prune at 7 days; logs capped at 10 MB × 3 |
+| n8n warns about Postgres 16 | Cosmetic today; plan a Postgres 17 upgrade before n8n drops compatibility |

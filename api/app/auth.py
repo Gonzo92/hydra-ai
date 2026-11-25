@@ -93,3 +93,25 @@ def require_api_key(request: Request) -> None:
             detail="invalid API key",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+def require_usage_key(request: Request) -> str:
+    """Read-only scope for automation (n8n). Accepts the dedicated usage key or the full API key."""
+    candidates = [k for k in (settings.usage_key, settings.api_key) if k]
+    if not candidates:
+        raise HTTPException(status_code=503, detail="no usage key configured on the server")
+    provided = ""
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        provided = auth[7:].strip()
+    if not provided:
+        provided = request.headers.get("x-api-key", "").strip()
+    if provided and any(hmac.compare_digest(provided, expected) for expected in candidates):
+        if settings.usage_key and hmac.compare_digest(provided, settings.usage_key):
+            return "usage"
+        return "api"
+    raise HTTPException(
+        status_code=401,
+        detail="invalid usage key",
+        headers={"WWW-Authenticate": "Bearer"},
+    )

@@ -13,7 +13,9 @@ repository can route to a paid model, a trial credit, or an unknown price.
 | Service | URL |
 | --- | --- |
 | Dashboard | http://192.168.68.68:8080 |
+| Dashboard (TLS, self-signed) | https://192.168.68.68:8443 |
 | AI gateway (OpenAI-compatible) | http://192.168.68.68:8080/v1 |
+| Read-only usage API (automation) | http://192.168.68.68:8080/v1/usage |
 | Health | http://192.168.68.68:8080/health |
 | n8n (opt-in profile) | http://192.168.68.68:5678 |
 
@@ -58,6 +60,21 @@ curl http://192.168.68.68:8080/v1/chat/completions \
 Aliases: `hydra-auto`, `hydra-code`, `hydra-reasoning`, `hydra-fast`,
 `hydra-long-context`, `hydra-vision`. An alias only exists when a verified free
 model actually matches the capability.
+
+The local `mock` provider is `synthetic`: it never appears in alias routing,
+`/v1/usage` or real statistics unless `HYDRA_SYNTHETIC_ROUTING=true`.
+
+## Quota & automation
+
+`GET /v1/usage` is read-only, authenticated with `HYDRA_USAGE_KEY` (it cannot run
+inference), and returns provider/model quotas with explicit provenance:
+`provider` (from response headers), `estimated` (counted locally) or `unknown`.
+A value that was not reported is `null`, never guessed.
+
+```bash
+UK=$(grep '^HYDRA_USAGE_KEY=' /opt/hydra/.env | cut -d= -f2)
+curl -s http://192.168.68.68:8080/v1/usage -H "Authorization: Bearer $UK"
+```
 
 ## Documentation
 

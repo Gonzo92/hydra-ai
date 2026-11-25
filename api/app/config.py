@@ -16,6 +16,7 @@ class Settings:
     litellm_url: str
     litellm_master_key: str
     api_key: str
+    usage_key: str
     secret_key: str
     session_secret: str
     admin_password: str
@@ -35,6 +36,7 @@ class Settings:
             litellm_url=os.getenv("LITELLM_URL", "http://litellm:4000").rstrip("/"),
             litellm_master_key=os.getenv("LITELLM_MASTER_KEY", ""),
             api_key=os.getenv("HYDRA_API_KEY", ""),
+            usage_key=os.getenv("HYDRA_USAGE_KEY", ""),
             secret_key=os.getenv("HYDRA_SECRET_KEY", ""),
             session_secret=os.getenv("HYDRA_SESSION_SECRET", ""),
             admin_password=os.getenv("HYDRA_ADMIN_PASSWORD", ""),

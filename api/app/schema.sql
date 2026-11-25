@@ -70,3 +70,28 @@ CREATE TABLE IF NOT EXISTS quota_window (
     updated_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (provider_id, window_kind)
 );
+ALTER TABLE request_log ADD COLUMN IF NOT EXISTS synthetic boolean NOT NULL DEFAULT false;
+UPDATE request_log SET synthetic = true WHERE provider = 'mock' AND synthetic = false;
+
+CREATE TABLE IF NOT EXISTS quota_snapshot (
+    provider_id text PRIMARY KEY,
+    captured_at timestamptz NOT NULL DEFAULT now(),
+    source text NOT NULL DEFAULT 'provider',
+    requests_limit bigint,
+    requests_remaining bigint,
+    requests_reset_at timestamptz,
+    tokens_limit bigint,
+    tokens_remaining bigint,
+    tokens_reset_at timestamptz,
+    retry_after_seconds double precision,
+    raw jsonb
+);
+
+CREATE TABLE IF NOT EXISTS provider_cooldown_log (
+    id bigserial PRIMARY KEY,
+    provider_id text NOT NULL,
+    ts timestamptz NOT NULL DEFAULT now(),
+    status integer,
+    reason text,
+    cooldown_seconds integer
+);

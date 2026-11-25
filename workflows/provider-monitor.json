@@ -1,5 +1,5 @@
 {
-  "name": "HYDRA provider monitor",
+  "name": "HYDRA provider monitor (read-only)",
   "nodes": [
     {
       "parameters": {
@@ -12,7 +12,7 @@
           ]
         }
       },
-      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "id": "a1b2c3d4-1001-4000-8000-000000000001",
       "name": "Every 15 minutes",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -20,24 +20,25 @@
     },
     {
       "parameters": {
-        "url": "http://api:8000/v1/models",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "url": "http://api:8000/v1/usage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.HYDRA_USAGE_KEY }}"
+            }
+          ]
+        },
         "options": {
           "timeout": 15000
         }
       },
-      "id": "a1b2c3d4-0002-4000-8000-000000000002",
-      "name": "GET /v1/models (no inference)",
+      "id": "a1b2c3d4-1002-4000-8000-000000000002",
+      "name": "GET /v1/usage (no inference)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [460, 300],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "REPLACE_WITH_CREDENTIAL_ID",
-          "name": "HYDRA bearer"
-        }
-      }
+      "position": [460, 300]
     },
     {
       "parameters": {
@@ -49,8 +50,8 @@
           },
           "conditions": [
             {
-              "id": "cond-1",
-              "leftValue": "={{ ($json.data || []).length }}",
+              "id": "cond-routable",
+              "leftValue": "={{ $json.policy.routable_providers }}",
               "rightValue": 0,
               "operator": {
                 "type": "number",
@@ -61,8 +62,8 @@
           "combinator": "and"
         }
       },
-      "id": "a1b2c3d4-0003-4000-8000-000000000003",
-      "name": "Any model routable?",
+      "id": "a1b2c3d4-1003-4000-8000-000000000003",
+      "name": "Any routable provider?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [700, 300]
@@ -72,22 +73,28 @@
         "assignments": {
           "assignments": [
             {
-              "id": "set-1",
+              "id": "set-ok-1",
               "name": "status",
               "value": "ok",
               "type": "string"
             },
             {
-              "id": "set-2",
-              "name": "models",
-              "value": "={{ ($json.data || []).length }}",
+              "id": "set-ok-2",
+              "name": "routable_providers",
+              "value": "={{ $json.policy.routable_providers }}",
+              "type": "number"
+            },
+            {
+              "id": "set-ok-3",
+              "name": "requests_24h",
+              "value": "={{ $json.totals.requests_24h }}",
               "type": "number"
             }
           ]
         },
         "options": {}
       },
-      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "id": "a1b2c3d4-1004-4000-8000-000000000004",
       "name": "Record healthy",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -98,16 +105,22 @@
         "assignments": {
           "assignments": [
             {
-              "id": "set-3",
+              "id": "set-bad-1",
               "name": "status",
               "value": "no_capacity",
               "type": "string"
+            },
+            {
+              "id": "set-bad-2",
+              "name": "cooldowns",
+              "value": "={{ $json.providers.filter(p => p.availability === 'cooldown').map(p => p.id) }}",
+              "type": "array"
             }
           ]
         },
         "options": {}
       },
-      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "id": "a1b2c3d4-1005-4000-8000-000000000005",
       "name": "Record exhausted",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -119,25 +132,25 @@
       "main": [
         [
           {
-            "node": "GET /v1/models (no inference)",
+            "node": "GET /v1/usage (no inference)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "GET /v1/models (no inference)": {
+    "GET /v1/usage (no inference)": {
       "main": [
         [
           {
-            "node": "Any model routable?",
+            "node": "Any routable provider?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Any model routable?": {
+    "Any routable provider?": {
       "main": [
         [
           {

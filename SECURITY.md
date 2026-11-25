@@ -11,8 +11,8 @@
 | API surface | constant-time bearer comparison; 401 without a valid `HYDRA_API_KEY` |
 | Read-only scope | `HYDRA_USAGE_KEY` can only read `/v1/usage`; it cannot run inference or reach `/admin/api/*` |
 | TLS | self-signed certificate on 8443 (SAN `192.168.68.68`, `omarchy.local`); 8080 remains plain HTTP for LAN convenience |
-| Provider secrets | Fernet-encrypted in Postgres with `HYDRA_SECRET_KEY`; never serialised to the browser (masked preview only). Ops scripts report key **presence and length only**, never the value |
-| Secrets on disk | `.env` 0600, `secrets/` 0700, `certs/` 0700 with key 0600; all excluded from git (gitignore enforced) |
+| Provider secrets | Fernet-encrypted in Postgres with `HYDRA_SECRET_KEY`; never serialised to the browser (masked preview only) |
+| Secrets on disk | `.env` 0600, `secrets/` 0700, both excluded from git |
 | Transport | LAN-only plain HTTP today; SSH tunnels or Tailscale recommended off-LAN |
 | Input handling | request bodies validated; provider errors truncated and stored, never executed |
 | Untrusted content | provider/web text is data only; no shell interpolation anywhere in the request path |
@@ -48,10 +48,6 @@
 8. **Provider keys are decryptable by anyone with root on the Pi.** This is
    inherent to server-side key storage; protect the host and rotate keys if the
    device leaves your control.
-9. **A valid provider key does not imply free usage.** Groq, Mistral and Cohere
-   authenticate successfully but are deliberately non-routable because their
-   terms or advertised prices conflict with the zero-cost policy. This is a
-   control, not a defect.
 
 ## Operator checklist
 

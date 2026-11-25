@@ -5,15 +5,17 @@
 #   FREE_UNVERIFIED          - advertised free, not independently confirmed
 #   REQUIRES_CONFIGURATION   - integration ready, credentials missing
 #   TEMPORARILY_UNAVAILABLE  - reachable before, currently failing
-#   PAID_BLOCKED             - paid or metered in a way that can generate charges
+#   PAID_BLOCKED             - paid, trial-only or metered in a way that can charge
 #
-# Policy: only FREE_VERIFIED + zero_cost_guaranteed + known-zero pricing
-# is ever routed to. Everything else stays out of the inference path.
-version: 1
+# Policy: only FREE_VERIFIED + zero_cost_guaranteed + known-zero pricing is ever
+# routed to. `synthetic: true` marks a local test double that is excluded from
+# production routing and from real usage statistics.
+version: 2
 providers:
   - id: mock
     name: HYDRA Mock Provider
     status: FREE_VERIFIED
+    synthetic: true
     base_url: http://mock:9100/v1
     auth: none
     api_key_env: null
@@ -23,8 +25,7 @@ providers:
     requires_payment_method: false
     commercial_use: allowed
     limits:
-      requests_per_minute: null
-      note: "Local test double. Never leaves the Pi."
+      note: "Local test double. Excluded from routing and statistics unless HYDRA_SYNTHETIC_ROUTING=true."
     models:
       - id: mock-chat
         name: Mock Chat
@@ -39,17 +40,18 @@ providers:
   - id: pollinations
     name: Pollinations (text.pollinations.ai)
     status: FREE_VERIFIED
+    synthetic: false
     base_url: https://text.pollinations.ai/openai
     auth: none
     api_key_env: null
     docs: https://github.com/pollinations/pollinations
-    verified_at: "2026-11-24"
+    verified_at: "2026-11-25"
     zero_cost_guaranteed: true
     requires_payment_method: false
     commercial_use: unknown
     limits:
       anonymous_interval_seconds: 45
-      note: "Verified live 2026-11-24: HTTP 200, user_tier=anonymous, free limit 1 reply / 45 s per IP. No card, no key."
+      note: "Revalidated 2026-11-25: HTTP 200, user_tier=anonymous, no key, no card, free limit 1 reply / 45 s per IP (HTTP 402 + Retry after Ns beyond it)."
     models:
       - id: openai
         name: GPT-OSS 20B (Pollinations)
@@ -62,23 +64,10 @@ providers:
         pricing_output_per_1m: 0.0
         notes: "Aliases: gpt-oss-20b, ovh-reasoning. 45 s spacing must be respected."
 
-  - id: llm7
-    name: LLM7.io
-    status: PAID_BLOCKED
-    base_url: https://api.llm7.io/v1
-    auth: bearer
-    api_key_env: LLM7_API_KEY
-    docs: https://llm7.io
-    verified_at: "2026-11-24"
-    zero_cost_guaranteed: false
-    requires_payment_method: false
-    commercial_use: unknown
-    limits: {}
-    notes: "Verified 2026-11-24: self-described paid aggregator ('Over 50% lower prices'), keyless request returned model_unavailable. Excluded from routing."
-
   - id: groq
     name: Groq
     status: REQUIRES_CONFIGURATION
+    synthetic: false
     base_url: https://api.groq.com/openai/v1
     auth: bearer
     api_key_env: GROQ_API_KEY
@@ -88,12 +77,13 @@ providers:
     requires_payment_method: false
     commercial_use: unknown
     limits: {}
-    notes: "Free tier exists but limits/pricing must be confirmed before enabling."
+    notes: "Free tier claims limits via x-ratelimit-* headers; verify pricing is zero per model before flipping to FREE_VERIFIED."
     models: []
 
   - id: openrouter
-    name: OpenRouter (:free models)
+    name: OpenRouter (:free models only)
     status: REQUIRES_CONFIGURATION
+    synthetic: false
     base_url: https://openrouter.ai/api/v1
     auth: bearer
     api_key_env: OPENROUTER_API_KEY
@@ -102,13 +92,15 @@ providers:
     zero_cost_guaranteed: false
     requires_payment_method: false
     commercial_use: unknown
+    zero_cost_model_suffix: ":free"
     limits: {}
-    notes: "Only model ids with the ':free' suffix are candidates. Model-level pricing must be 0."
+    notes: "Routing is restricted to model ids ending in ':free'. Any other OpenRouter model is rejected by the policy engine."
     models: []
 
   - id: gemini
     name: Google Gemini (AI Studio)
     status: REQUIRES_CONFIGURATION
+    synthetic: false
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     auth: bearer
     api_key_env: GEMINI_API_KEY
@@ -118,40 +110,78 @@ providers:
     requires_payment_method: false
     commercial_use: unknown
     limits: {}
-    notes: "Free tier sends prompts for product improvement; confirm terms before enabling."
+    notes: "Free tier sends prompts for product improvement and has per-model RPD limits; confirm terms before enabling."
+    models: []
+
+  - id: cloudflare
+    name: Cloudflare Workers AI
+    status: REQUIRES_CONFIGURATION
+    synthetic: false
+    base_url: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1
+    auth: bearer
+    api_key_env: CLOUDFLARE_API_TOKEN
+    extra_env_required: [CLOUDFLARE_ACCOUNT_ID]
+    docs: https://developers.cloudflare.com/workers-ai/platform/pricing/
+    verified_at: null
+    zero_cost_guaranteed: false
+    requires_payment_method: true
+    commercial_use: unknown
+    limits: {}
+    notes: "Needs BOTH an API token and the Account ID. The free daily 'neurons' cap is account-wide and overage becomes billable, so it stays blocked until proven."
     models: []
 
   - id: mistral
-    name: Mistral AI (free tier)
-    status: REQUIRES_CONFIGURATION
+    name: Mistral AI
+    status: PAID_BLOCKED
+    synthetic: false
     base_url: https://api.mistral.ai/v1
     auth: bearer
     api_key_env: MISTRAL_API_KEY
     docs: https://docs.mistral.ai/deployment/laplateforme/tier/
-    verified_at: null
+    verified_at: "2026-11-25"
     zero_cost_guaranteed: false
     requires_payment_method: false
     commercial_use: unknown
     limits: {}
+    notes: "Per operator directive 2026-11-25: Free mode no longer includes API access. Blocked from routing until a genuinely free allowance is independently verified."
     models: []
 
   - id: cerebras
     name: Cerebras Inference
-    status: REQUIRES_CONFIGURATION
+    status: PAID_BLOCKED
+    synthetic: false
     base_url: https://api.cerebras.ai/v1
     auth: bearer
     api_key_env: CEREBRAS_API_KEY
     docs: https://inference-docs.cerebras.ai/support/rate-limits
-    verified_at: null
+    verified_at: "2026-11-25"
     zero_cost_guaranteed: false
     requires_payment_method: false
     commercial_use: unknown
     limits: {}
+    notes: "Per operator directive 2026-11-25: no permanently renewable free tier. Blocked under the zero-cost policy."
+    models: []
+
+  - id: cohere
+    name: Cohere
+    status: PAID_BLOCKED
+    synthetic: false
+    base_url: https://api.cohere.ai/compatibility/v1
+    auth: bearer
+    api_key_env: COHERE_API_KEY
+    docs: https://docs.cohere.com/docs/rate-limits
+    verified_at: "2026-11-25"
+    zero_cost_guaranteed: false
+    requires_payment_method: false
+    commercial_use: unknown
+    limits: {}
+    notes: "Trial credentials exist for evaluation only and expire; that is not a renewable free tier and can lead to a paid tier. Blocked."
     models: []
 
   - id: sambanova
     name: SambaNova Cloud
     status: REQUIRES_CONFIGURATION
+    synthetic: false
     base_url: https://api.sambanova.ai/v1
     auth: bearer
     api_key_env: SAMBANOVA_API_KEY
@@ -166,6 +196,7 @@ providers:
   - id: nvidia
     name: NVIDIA NIM (build.nvidia.com)
     status: REQUIRES_CONFIGURATION
+    synthetic: false
     base_url: https://integrate.api.nvidia.com/v1
     auth: bearer
     api_key_env: NVIDIA_API_KEY
@@ -181,6 +212,7 @@ providers:
   - id: huggingface
     name: Hugging Face Inference Providers
     status: REQUIRES_CONFIGURATION
+    synthetic: false
     base_url: https://router.huggingface.co/v1
     auth: bearer
     api_key_env: HF_TOKEN
@@ -190,28 +222,13 @@ providers:
     requires_payment_method: false
     commercial_use: unknown
     limits: {}
-    notes: "Monthly included credits only. Exceeding them may need a payment method."
-    models: []
-
-  - id: cloudflare
-    name: Cloudflare Workers AI
-    status: REQUIRES_CONFIGURATION
-    base_url: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1
-    auth: header
-    api_key_env: CLOUDFLARE_API_TOKEN
-    api_key_header: Authorization
-    docs: https://developers.cloudflare.com/workers-ai/platform/pricing/
-    verified_at: null
-    zero_cost_guaranteed: false
-    requires_payment_method: true
-    commercial_use: unknown
-    limits: {}
-    notes: "Requires Cloudflare account; free daily neurons cap is account-wide, overage is billable."
+    notes: "Monthly included credits only; exceeding them can require a payment method."
     models: []
 
   - id: zai
     name: Z.ai (GLM)
     status: REQUIRES_CONFIGURATION
+    synthetic: false
     base_url: https://api.z.ai/api/paas/v4
     auth: bearer
     api_key_env: ZAI_API_KEY
