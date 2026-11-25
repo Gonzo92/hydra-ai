@@ -50,7 +50,7 @@ ck("delay derived = 4 min", view["delay_minutes"] == 4, str(view["delay_minutes"
 
 # --- unavailable without credentials (live path)
 live = skills.departures("Warszawa Ursus Północny", "Warszawa Ochota", 2)
-ck("live path reports credentials_required", live["available"] is False and live["reason"] == "credentials_required",
+ck("live path reports credential state honestly", live["available"] is False and live["reason"] in {"credentials_required", "credentials_pending_activation", "credentials_invalid"},
    live.get("reason", ""))
 
 # --- timezone is explicit

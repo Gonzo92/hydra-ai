@@ -1159,3 +1159,108 @@ setInterval(() => {
     el.textContent = isNaN(mins) ? "—" : (mins >= 0 ? `${mins}'` : "odjechał");
   });
 }, 30000);
+
+/* ================= Phase 7.1: structured railway settings ================= */
+
+async function renderRailwaySection() {
+  const host = document.querySelector("#view-settings .center");
+  if (!host) return;
+  document.getElementById("rw-block")?.remove();
+  if (host.querySelector("#railway-section")) return;
+
+  const s = (await api("/assistant/api/skills")).skills.find((x) => x.id === "railway") || {};
+  const cfg = s.config || {};
+  const routes = cfg.routes || [];
+  const b = await api("/assistant/api/briefing");
+  const brief = b.briefing || {};
+  const fwd = routes[0] || {};
+  const rev = routes[1] || {};
+
+  const details = document.createElement("details");
+  details.id = "railway-section";
+  details.style.cssText = "margin:18px 0;border:1px solid var(--line);border-radius:16px;padding:14px 16px";
+  details.innerHTML = `
+    <summary style="cursor:pointer;font-size:15px">Kolej i briefing poranny</summary>
+    <div class="row-sub" style="margin:10px 0 6px">Status: ${s.credentials && s.credentials.railway ? "klucz zapisany" : "brak klucza"} ·
+      ${esc((b.routes && b.routes[0] && b.routes[0].data && b.routes[0].data.reason) || "gotowe")}</div>
+
+    <div class="section-label">Trasa do pracy</div>
+    <label class="row-sub" for="rw-from">Stacja początkowa</label>
+    <input id="rw-from" placeholder="np. Warszawa Ursus Północny" value="${esc(fwd.from || "")}" />
+
+    <label class="row-sub" for="rw-to" style="display:block;margin-top:8px">Stacja docelowa</label>
+    <input id="rw-to" placeholder="np. Warszawa Ochota" value="${esc(fwd.to || "")}" />
+
+    <label class="row-sub" for="rw-walk" style="display:block;margin-top:8px">Droga na peron (minuty)</label>
+    <input id="rw-walk" type="number" min="0" max="60" value="${Number(cfg.walk_minutes || 8)}" />
+
+    <label class="row-sub" for="rw-count" style="display:block;margin-top:8px">Liczba połączeń (1–4)</label>
+    <input id="rw-count" type="number" min="1" max="4" value="${Number(cfg.count || 2)}" />
+
+    <label class="hstack" style="gap:8px;margin-top:12px;font-size:13px;color:var(--muted)">
+      <input type="checkbox" id="rw-reverse" style="width:auto" ${rev.from ? "checked" : ""} /> Dodaj trasę powrotną
+    </label>
+    <div id="rw-rev-fields" style="display:${rev.from ? "block" : "none"}">
+      <label class="row-sub" for="rw-rev-from" style="display:block;margin-top:8px">Powrót — stacja początkowa</label>
+      <input id="rw-rev-from" value="${esc(rev.from || "")}" placeholder="np. Warszawa Ochota" />
+      <label class="row-sub" for="rw-rev-to" style="display:block;margin-top:8px">Powrót — stacja docelowa</label>
+      <input id="rw-rev-to" value="${esc(rev.to || "")}" placeholder="np. Warszawa Ursus Północny" />
+    </div>
+
+    <div class="section-label">Briefing poranny</div>
+    <label class="hstack" style="gap:8px;font-size:13px;color:var(--muted)">
+      <input type="checkbox" id="br-enabled" style="width:auto" ${brief.enabled ? "checked" : ""} /> Włącz briefing
+    </label>
+    <label class="row-sub" for="br-time" style="display:block;margin-top:8px">Godzina (HH:MM, czas lokalny)</label>
+    <input id="br-time" type="time" value="${esc(brief.time || "07:00")}" />
+    <label class="row-sub" for="br-days" style="display:block;margin-top:8px">Dni tygodnia (1 = poniedziałek)</label>
+    <input id="br-days" placeholder="1,2,3,4,5" value="${(brief.weekdays || [1,2,3,4,5]).join(",")}" />
+    <label class="hstack" style="gap:8px;margin-top:10px;font-size:13px;color:var(--muted)">
+      <input type="checkbox" id="br-push" style="width:auto" /> Powiadomienia push o briefingu
+    </label>
+
+    <div style="height:12px"></div>
+    <button class="pill" id="rw-save2">Zapisz ustawienia kolejowe</button>
+    <div class="row-sub" id="rw-status2" style="margin-top:8px"></div>`;
+  host.appendChild(details);
+
+  details.querySelector("#rw-reverse").addEventListener("change", (e) => {
+    const box = details.querySelector("#rw-rev-fields");
+    if (box) box.style.display = e.target.checked ? "block" : "none";
+  });
+  details.querySelector("#rw-save2").addEventListener("click", async () => {
+    const routesOut = [{
+      from: details.querySelector("#rw-from").value.trim(),
+      to: details.querySelector("#rw-to").value.trim(),
+      label: "Do pracy",
+      walk_minutes: Number(details.querySelector("#rw-walk").value || 8),
+    }].filter((r) => r.from && r.to);
+    if (details.querySelector("#rw-reverse").checked) {
+      const rf = details.querySelector("#rw-rev-from").value.trim();
+      const rt = details.querySelector("#rw-rev-to").value.trim();
+      if (rf && rt) routesOut.push({ from: rf, to: rt, label: "Powrót", walk_minutes: Number(details.querySelector("#rw-walk").value || 8) });
+    }
+    if (!routesOut.length) return toast("Podaj stację początkową i docelową");
+    const days = details.querySelector("#br-days").value.split(",").map((x) => Number(x.trim())).filter((x) => x >= 1 && x <= 7);
+    await api("/assistant/api/skills/railway", {
+      method: "PUT",
+      body: { routes: routesOut, count: Number(details.querySelector("#rw-count").value || 2),
+              walk_minutes: Number(details.querySelector("#rw-walk").value || 8) },
+    });
+    await api("/assistant/api/skills/briefing", {
+      method: "PUT",
+      body: { enabled: details.querySelector("#br-enabled").checked,
+              time: details.querySelector("#br-time").value || "07:00",
+              weekdays: days.length ? days : [1,2,3,4,5],
+              modules: ["railway"] },
+    });
+    toast("Zapisano ustawienia kolejowe");
+    renderBriefing();
+  });
+}
+
+const _origSettings71b = loadSettings;
+loadSettings = async function () {
+  await _origSettings71b();
+  await renderRailwaySection();
+};

@@ -205,6 +205,20 @@ class SkillError(Exception):
 BASE = os.getenv("PLK_API_BASE", "https://pdp-api.plk-sa.pl").rstrip("/")
 
 
+def _auth_error(resp) -> "SkillError":
+    """PKP PLK distinguishes a pending key from a wrong one. Never mask that."""
+    code, message = "", ""
+    try:
+        body = resp.json()
+        code = str(body.get("errorCode") or "")
+        message = str(body.get("messageEn") or body.get("message") or "")
+    except Exception:  # noqa: BLE001
+        pass
+    if code == "PendingActivation":
+        return SkillError("credentials_pending_activation",
+                          message or "API key is pending activation by PKP PLK.")
+    return SkillError("credentials_invalid", message or "PKP PLK rejected the API key.")
+
 def _api_get(path: str, params: dict) -> dict:
     key = railway_key()
     if not key:
@@ -215,7 +229,7 @@ def _api_get(path: str, params: dict) -> dict:
     with httpx.Client(timeout=12, headers={"X-API-Key": key, "Accept": "application/json"}) as c:
         r = c.get(f"{BASE}{path}", params=params)
     if r.status_code == 401:
-        raise SkillError("credentials_invalid", "PKP PLK rejected the API key.")
+        raise _auth_error(r)
     if r.status_code == 429:
         raise SkillError("upstream_rate_limited", r.headers.get("retry-after", ""))
     if r.status_code >= 400:
@@ -255,7 +269,7 @@ def _operations(from_id: str, page_size: int = 200) -> tuple[dict, dict]:
     limits = {"hourly_remaining": r.headers.get("X-RateLimit-Hourly-Remaining"),
               "daily_remaining": r.headers.get("X-RateLimit-Daily-Remaining")}
     if r.status_code == 401:
-        raise SkillError("credentials_invalid", "PKP PLK rejected the API key.")
+        raise _auth_error(r)
     if r.status_code == 429:
         raise SkillError("upstream_rate_limited", r.headers.get("retry-after", ""))
     if r.status_code >= 400:
