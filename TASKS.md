@@ -2,6 +2,14 @@
 
 ## Done
 
+- [x] Phase 3: six credentials probed (Groq, OpenRouter, Gemini, Cloudflare, Mistral, Cohere)
+- [x] OpenRouter (4 `:free`), Gemini (flash-lite), Pollinations acting as the live free fabric
+- [x] All six aliases exposed, including vision via Nemotron Super VL (image test passed)
+- [x] Groq blocked as FREE_UNVERIFIED after its own pricing contradicted the free-tier assumption
+- [x] Mistral / Cohere kept PAID_BLOCKED with working keys retained
+- [x] Capacity intelligence (provider-headers / derived / unknown) + daily/monthly usage
+- [x] Dashboard capacity cards, per-provider capacity table, auto-refresh on Usage
+- [x] 20-check acceptance suite (0 fail, 0 skip after retry policy) + 15 unit tests
 - [x] Phase 2: read-only `/v1/usage` with scoped `HYDRA_USAGE_KEY`
 - [x] Quota intelligence with provider/estimated/unknown provenance + confidence
 - [x] Quota header parsing (`x-ratelimit-*`, `Retry-After`, duration/epoch/ISO)
@@ -33,18 +41,17 @@
 
 ## Next
 
-- [ ] **Blocker (operator):** create provider API keys — Groq, OpenRouter, Gemini,
-      Cloudflare (token + account id), SambaNova, NVIDIA, Hugging Face, Z.ai.
-      Paste them in **API Credentials**, then verify pricing and flip to
-      `FREE_VERIFIED` per `PROVIDERS.md`.
+- [ ] **Blocker (operator):** confirm in the Groq console that the account is on
+      the free tier with no billing, then flip `groq` to `FREE_VERIFIED` and its
+      prices to `0.0` only if that is true.
+- [ ] **Blocker (operator):** add `CLOUDFLARE_ACCOUNT_ID` to `/opt/hydra/.env`
+      for Cloudflare Workers AI (token is already stored).
 - [ ] **Blocker (operator):** set up the n8n owner account, then activate the
       imported workflows deliberately.
-- [ ] Verify a provider that actually emits `x-ratelimit-*` headers so
-      `quota_snapshot` is populated live (header parser is unit-tested but no
-      configured provider reports them yet).
-- [ ] Upgrade Postgres 16 → 17 before n8n drops compatibility support.
 - [ ] Decide on Pollinations commercial-use terms (`commercial_use: unknown`).
+- [ ] Upgrade Postgres 16 → 17 before n8n drops compatibility support.
+- [ ] Add a provider that emits `x-ratelimit-*` headers *and* is free (Groq would
+      qualify once unblocked) so `quota_snapshot` fills with verified values.
 - [ ] Research engine + market scanner workflows, with untrusted-content handling.
 - [ ] Optional: join the tailnet for phone/laptop access.
 - [ ] Optional: migrate storage from SD to NVMe.
-- [ ] Optional: enable `fail2ban` alongside a pinned snapshot policy.

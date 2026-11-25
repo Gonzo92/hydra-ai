@@ -102,13 +102,90 @@ PASS  n8n can read /v1/usage with its own scoped key
    in this repo's local history only — the repository has no remote and the key
    was live for under half an hour, but this is recorded rather than hidden.
 
+## Phase 3 — live provider activation (2026-11-25)
+
+### Credential + auth probe (no secrets printed)
+
+| Provider | Key | `GET /models` | Models | Result |
+| --- | --- | --- | --- | --- |
+| groq | stored (len 56) | 200 | 11 | authenticated, **pricing non-zero** |
+| openrouter | stored (len 73) | 200 | 434 (11 `:free`) | authenticated |
+| gemini | stored (len 53) | 200 | 65 | authenticated |
+| cloudflare | stored (len 52) | skipped | — | **`CLOUDFLARE_ACCOUNT_ID` missing** |
+| mistral | stored (len 45) | 200 | 51 | authenticated, blocked by policy |
+| cohere | stored (len 40) | 200 | 37 | authenticated, trial-only |
+
+### Live smoke tests (one real request per candidate)
+
+| Provider | Model | HTTP | Latency | Verification |
+| --- | --- | --- | --- | --- |
+| groq | `openai/gpt-oss-120b` | 200 | 383 ms | headers 1000 req / 8000 tok per minute; **list price non-zero** |
+| groq | `openai/gpt-oss-20b` | 200 | 472 ms | same |
+| groq | `qwen/qwen3.8-27b` | 200 | 154 ms | same |
+| openrouter | `nvidia/nemotron-3.5-lightning:free` | 200 | 421 ms | **`usage.cost = 0`**, pricing `0/0` |
+| openrouter | `recursive/flint-v1.0:free` | 200 | 859 ms | cost 0 |
+| openrouter | `liquid/lfm-3-1.7b:free` | 200 | 609 ms | cost 0 |
+| openrouter | `nvidia/nemotron-3.5-super-vl:free` | 200 | — | **vision**: 32×32 PNG, 299 tokens, cost 0 |
+| openrouter | `google/gemma-4-31b-it:free` | 429 | — | upstream throttle, correctly cooled down |
+| gemini | `gemini-2.5-flash-lite` | 200 | 1056 ms | real usage returned, free tier |
+| gemini | `gemini-2.5-flash` | 404 | — | retired for new accounts |
+| gemini | `gemini-3.8-flash` | 503 | — | upstream high demand, not used |
+
+### Activated fabric
+
+3 routable providers, 6 models, all six aliases present:
+
+```
+hydra-auto           gemini, openrouter, pollinations
+hydra-code           openrouter, pollinations
+hydra-reasoning      openrouter, pollinations
+hydra-fast           gemini, openrouter, pollinations
+hydra-long-context   gemini, openrouter
+hydra-vision         openrouter
+```
+
+Real gateway requests (through nginx, with the API key):
+
+| Model | HTTP | Provider | zero_cost | Latency |
+| --- | --- | --- | --- | --- |
+| `openrouter/nvidia/nemotron-3.5-lightning:free` | 200 | openrouter | true | 696 ms |
+| `gemini/gemini-2.5-flash-lite` | 200 | gemini | true | 678 ms |
+| `pollinations/openai` | 200 | pollinations | true | 3149 ms |
+| `hydra-auto` (acceptance run 1) | 200 | gemini | true | 565 ms |
+| `hydra-auto` (acceptance run 2) | 200 | openrouter | true | 632 ms |
+
+### Capacity
+
+| Provider | Source | Daily | Monthly |
+| --- | --- | --- | --- |
+| pollinations | derived (86400 / 45 s) | 1,920 | 57,600 |
+| openrouter | unknown (no quota headers) | null | null |
+| gemini | unknown (docs no longer publish numbers) | null | null |
+
+Aggregate is `1920 / day` from 1 of 3 routable providers; unknown providers are
+excluded, never guessed. Models inside one provider are never summed.
+
+### Automated suites
+
+- Unit: **15 passed** (`python -m pytest -q tests`), including capacity
+  provenance rules.
+- Live acceptance `scripts/acceptance.sh`: **pass=20 fail=0 skip=0**, covering
+  auth scope, provenance invariants, synthetic isolation, alias coverage,
+  paid-provider blocking (groq/mistral/cohere → 503), real inference, TLS,
+  mobile breakpoint, dashboard quota consumption and inactive n8n workflows.
+
 ## Not claimed
 
 - Memory limits are not enforced: the kernel exposes cgroup v2 controllers
   `cpuset/cpu/io/pids` only, so `mem_limit` would be discarded.
 - Pollinations reported no quota headers, so `quota_snapshot` is empty for it and
-  its quota source is `estimated`. Header parsing is proven by unit tests, not by
-  a live provider, because no configured provider emits them.
+  its quota source is `estimated`. OpenRouter and Gemini return no rate-limit
+  headers either, so their per-minute/day tokens remain `unknown`. Header parsing
+  is proven by unit tests and by Groq's live headers, but Groq is not routable.
+- Groq is authenticated but not routable; its advertised prices contradict the
+  zero-cost policy. Mistral and Cohere are authenticated and deliberately blocked.
+- Cloudflare could not be exercised at all without `CLOUDFLARE_ACCOUNT_ID`.
+- Vision is verified for `nemotron-3.5-super-vl:free` only; Gemini is declared
+  text-only in the registry because image input was not proven there.
 - n8n engine execution of the imported workflows is pending an owner account;
   the exact HTTP call the node makes was verified manually instead.
-- Postgres 16 is below n8n 2.x's supported range (warning only at this time).

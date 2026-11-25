@@ -164,3 +164,48 @@ def test_extra_env_required():
     reg = Registry()
     provider = _provider(api_key_env="NOPE_NOT_SET", extra_env_required=["ALSO_NOT_SET"])
     assert reg.key_available(provider, db_key="db-key") is False
+
+# ------------------------------------------------------------------ capacity
+
+from datetime import datetime, timedelta, timezone as tz  # noqa: E402
+
+from app.reporting import _capacity  # noqa: E402
+
+
+class _P:
+    def __init__(self, limits):
+        self.limits = limits
+
+
+def test_capacity_from_provider_headers():
+    now = datetime(2026, 11, 25, 12, 0, tzinfo=tz.utc)
+    snap = {
+        "requests_limit": 1000,
+        "requests_reset_at": now + timedelta(seconds=60),
+        "captured_at": now,
+    }
+    cap = _capacity(_P({}), snap)
+    assert cap["source"] == "provider-headers"
+    assert cap["confidence"] == "verified"
+    assert cap["window_seconds"] == 60
+    assert cap["daily_estimate"] == 1440000
+
+
+def test_capacity_derived_and_unknown():
+    derived = _capacity(_P({"daily_requests_estimate": 1920, "estimate_basis": "86400/45"}), None)
+    assert derived["source"] == "derived"
+    assert derived["confidence"] == "estimated"
+    assert derived["daily_estimate"] == 1920
+    assert derived["monthly_estimate"] == 57600
+
+    unknown = _capacity(_P({}), None)
+    assert unknown["source"] == "unknown"
+    assert unknown["daily_estimate"] is None
+    assert unknown["monthly_estimate"] is None
+
+
+def test_capacity_never_uses_partial_snapshot():
+    """A limit without a reset timestamp cannot yield an estimate."""
+    now = datetime(2026, 11, 25, 12, 0, tzinfo=tz.utc)
+    cap = _capacity(_P({}), {"requests_limit": 100, "requests_reset_at": None, "captured_at": now})
+    assert cap["daily_estimate"] is None

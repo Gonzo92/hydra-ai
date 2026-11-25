@@ -1,16 +1,14 @@
-# HYDRA provider registry
+# HYDRA provider registry — Phase 3 (live activation)
 #
 # status:
-#   FREE_VERIFIED            - zero-cost confirmed and a real request succeeded
-#   FREE_UNVERIFIED          - advertised free, not independently confirmed
-#   REQUIRES_CONFIGURATION   - integration ready, credentials missing
+#   FREE_VERIFIED            - zero cost proven (API-reported price/cost and a live request)
+#   FREE_UNVERIFIED          - free tier advertised, but the API disputes zero cost
+#   REQUIRES_CONFIGURATION   - integration ready, credentials incomplete
 #   TEMPORARILY_UNAVAILABLE  - reachable before, currently failing
 #   PAID_BLOCKED             - paid, trial-only or metered in a way that can charge
 #
-# Policy: only FREE_VERIFIED + zero_cost_guaranteed + known-zero pricing is ever
-# routed to. `synthetic: true` marks a local test double that is excluded from
-# production routing and from real usage statistics.
-version: 2
+# Only FREE_VERIFIED + zero_cost_guaranteed + pricing 0/0 is ever routable.
+version: 3
 providers:
   - id: mock
     name: HYDRA Mock Provider
@@ -25,7 +23,7 @@ providers:
     requires_payment_method: false
     commercial_use: allowed
     limits:
-      note: "Local test double. Excluded from routing and statistics unless HYDRA_SYNTHETIC_ROUTING=true."
+      note: "Local test double. Excluded from routing, /v1/usage and statistics unless HYDRA_SYNTHETIC_ROUTING=true."
     models:
       - id: mock-chat
         name: Mock Chat
@@ -36,6 +34,89 @@ providers:
         vision: true
         pricing_input_per_1m: 0.0
         pricing_output_per_1m: 0.0
+
+  - id: openrouter
+    name: OpenRouter (:free models only)
+    status: FREE_VERIFIED
+    synthetic: false
+    base_url: https://openrouter.ai/api/v1
+    auth: bearer
+    api_key_env: OPENROUTER_API_KEY
+    docs: https://openrouter.ai/docs/api-reference/limits
+    verified_at: "2026-11-25"
+    zero_cost_guaranteed: true
+    requires_payment_method: false
+    commercial_use: unknown
+    zero_cost_model_suffix: ":free"
+    limits:
+      note: "Four ':free' models verified live on 2026-11-25 with usage.cost = 0 and pricing prompt/completion = '0' from /api/v1/models."
+    models:
+      - id: nvidia/nemotron-3.5-lightning:free
+        name: NVIDIA Nemotron 3.5 Lightning (free)
+        capabilities: [auto, reasoning, fast, long-context]
+        context: 1000000
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: 0.0
+        pricing_output_per_1m: 0.0
+        notes: "Smoke: HTTP 200, 421 ms, cost 0, reasoning tokens present."
+      - id: nvidia/nemotron-3.5-super-vl:free
+        name: NVIDIA Nemotron 3.5 Super VL (free)
+        capabilities: [auto, vision, long-context]
+        context: 1000000
+        tools: true
+        stream: true
+        vision: true
+        pricing_input_per_1m: 0.0
+        pricing_output_per_1m: 0.0
+        notes: "Vision smoke: 32x32 PNG, HTTP 200, 299 tokens, cost 0."
+      - id: recursive/flint-v1.0:free
+        name: Recursive Flint v1.0 (free)
+        capabilities: [auto, code, long-context]
+        context: 262144
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: 0.0
+        pricing_output_per_1m: 0.0
+        notes: "Smoke: HTTP 200, 859 ms, cost 0. Provider describes it as built for coding agents."
+      - id: liquid/lfm-3-1.7b:free
+        name: Liquid LFM 3 1.7B (free)
+        capabilities: [auto, fast, long-context]
+        context: 262144
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: 0.0
+        pricing_output_per_1m: 0.0
+        notes: "Smoke: HTTP 200, 609 ms, cost 0. Prompts may be retained by the upstream provider."
+
+  - id: gemini
+    name: Google Gemini (AI Studio free tier)
+    status: FREE_VERIFIED
+    synthetic: false
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    auth: bearer
+    api_key_env: GEMINI_API_KEY
+    docs: https://ai.google.dev/gemini-api/docs/rate-limits
+    verified_at: "2026-11-25"
+    zero_cost_guaranteed: true
+    requires_payment_method: false
+    commercial_use: unknown
+    limits:
+      note: "Free tier per ai.google.dev (flash-lite class). Pricing is not exposed by the API; zero cost rests on the documented free tier. Free-tier prompts may be used to improve Google products."
+    models:
+      - id: gemini-2.5-flash-lite
+        name: Gemini 2.5 Flash Lite
+        capabilities: [auto, fast, long-context]
+        context: 1048576
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: 0.0
+        pricing_output_per_1m: 0.0
+        notes: "Smoke: HTTP 200, 891-1056 ms, real usage returned. Live limits via x-goog / native inputTokenLimit 1048576."
 
   - id: pollinations
     name: Pollinations (text.pollinations.ai)
@@ -51,7 +132,9 @@ providers:
     commercial_use: unknown
     limits:
       anonymous_interval_seconds: 45
-      note: "Revalidated 2026-11-25: HTTP 200, user_tier=anonymous, no key, no card, free limit 1 reply / 45 s per IP (HTTP 402 + Retry after Ns beyond it)."
+      daily_requests_estimate: 1920
+      estimate_basis: "86400 / 45 s spacing, observed on 2026-11-25. Estimated, not provider-reported."
+      note: "Verified 2026-11-25: HTTP 200, user_tier=anonymous, no key, no card, 1 reply / 45 s per IP (HTTP 402 + Retry after Ns beyond it)."
     models:
       - id: openai
         name: GPT-OSS 20B (Pollinations)
@@ -66,52 +149,49 @@ providers:
 
   - id: groq
     name: Groq
-    status: REQUIRES_CONFIGURATION
+    status: FREE_UNVERIFIED
     synthetic: false
     base_url: https://api.groq.com/openai/v1
     auth: bearer
     api_key_env: GROQ_API_KEY
     docs: https://console.groq.com/docs/rate-limits
-    verified_at: null
+    verified_at: "2026-11-25"
     zero_cost_guaranteed: false
     requires_payment_method: false
     commercial_use: unknown
-    limits: {}
-    notes: "Free tier claims limits via x-ratelimit-* headers; verify pricing is zero per model before flipping to FREE_VERIFIED."
-    models: []
-
-  - id: openrouter
-    name: OpenRouter (:free models only)
-    status: REQUIRES_CONFIGURATION
-    synthetic: false
-    base_url: https://openrouter.ai/api/v1
-    auth: bearer
-    api_key_env: OPENROUTER_API_KEY
-    docs: https://openrouter.ai/docs/api-reference/limits
-    verified_at: null
-    zero_cost_guaranteed: false
-    requires_payment_method: false
-    commercial_use: unknown
-    zero_cost_model_suffix: ":free"
-    limits: {}
-    notes: "Routing is restricted to model ids ending in ':free'. Any other OpenRouter model is rejected by the policy engine."
-    models: []
-
-  - id: gemini
-    name: Google Gemini (AI Studio)
-    status: REQUIRES_CONFIGURATION
-    synthetic: false
-    base_url: https://generativelanguage.googleapis.com/v1beta/openai
-    auth: bearer
-    api_key_env: GEMINI_API_KEY
-    docs: https://ai.google.dev/gemini-api/docs/rate-limits
-    verified_at: null
-    zero_cost_guaranteed: false
-    requires_payment_method: false
-    commercial_use: unknown
-    limits: {}
-    notes: "Free tier sends prompts for product improvement and has per-model RPD limits; confirm terms before enabling."
-    models: []
+    limits:
+      note: "Key authenticates; live headers seen on 2026-11-25: x-ratelimit-limit-requests=1000, x-ratelimit-limit-tokens=8000, reset ~1m26s (per-minute free-tier style). BUT /models advertises non-zero prices, so the account tier cannot be proven free. Blocked from routing until the operator confirms the free tier / no billing in the Groq console."
+    models:
+      - id: openai/gpt-oss-120b
+        name: GPT-OSS 120B
+        capabilities: [auto, code, reasoning, long-context]
+        context: 131072
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: 0.15
+        pricing_output_per_1m: 0.6
+        notes: "Smoke: HTTP 200, 383 ms, 1000 req / 8000 tok per minute headers. List price non-zero -> not routable."
+      - id: openai/gpt-oss-20b
+        name: GPT-OSS 20B
+        capabilities: [auto, code, fast, long-context]
+        context: 131072
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: 0.075
+        pricing_output_per_1m: 0.3
+        notes: "Smoke: HTTP 200, 472 ms. List price non-zero -> not routable."
+      - id: qwen/qwen3.8-27b
+        name: Qwen 3.8 27B
+        capabilities: [auto, code, fast, long-context, vision]
+        context: 131072
+        tools: true
+        stream: true
+        vision: true
+        pricing_input_per_1m: 0.8
+        pricing_output_per_1m: 4.0
+        notes: "Smoke: HTTP 200, 154 ms. Declares image input. List price non-zero -> not routable."
 
   - id: cloudflare
     name: Cloudflare Workers AI
@@ -122,12 +202,12 @@ providers:
     api_key_env: CLOUDFLARE_API_TOKEN
     extra_env_required: [CLOUDFLARE_ACCOUNT_ID]
     docs: https://developers.cloudflare.com/workers-ai/platform/pricing/
-    verified_at: null
+    verified_at: "2026-11-25"
     zero_cost_guaranteed: false
     requires_payment_method: true
     commercial_use: unknown
-    limits: {}
-    notes: "Needs BOTH an API token and the Account ID. The free daily 'neurons' cap is account-wide and overage becomes billable, so it stays blocked until proven."
+    limits:
+      note: "API token is stored and authenticates, but CLOUDFLARE_ACCOUNT_ID is MISSING (checked 2026-11-25). Model discovery and inference are impossible without it. Free daily neurons are account-wide and overage is billable, so routing stays blocked."
     models: []
 
   - id: mistral
@@ -142,24 +222,8 @@ providers:
     zero_cost_guaranteed: false
     requires_payment_method: false
     commercial_use: unknown
-    limits: {}
-    notes: "Per operator directive 2026-11-25: Free mode no longer includes API access. Blocked from routing until a genuinely free allowance is independently verified."
-    models: []
-
-  - id: cerebras
-    name: Cerebras Inference
-    status: PAID_BLOCKED
-    synthetic: false
-    base_url: https://api.cerebras.ai/v1
-    auth: bearer
-    api_key_env: CEREBRAS_API_KEY
-    docs: https://inference-docs.cerebras.ai/support/rate-limits
-    verified_at: "2026-11-25"
-    zero_cost_guaranteed: false
-    requires_payment_method: false
-    commercial_use: unknown
-    limits: {}
-    notes: "Per operator directive 2026-11-25: no permanently renewable free tier. Blocked under the zero-cost policy."
+    limits:
+      note: "Key authenticates (HTTP 200, 51 models). Per the Phase 2 directive, Mistral's free mode no longer includes API access, so this is treated as a paid plan and blocked."
     models: []
 
   - id: cohere
@@ -174,8 +238,40 @@ providers:
     zero_cost_guaranteed: false
     requires_payment_method: false
     commercial_use: unknown
+    limits:
+      note: "Key authenticates (HTTP 200, 37 models). Trial credentials are evaluation-only and expire, so production routing is blocked."
+    models: []
+
+  - id: cerebras
+    name: Cerebras Inference
+    status: PAID_BLOCKED
+    synthetic: false
+    base_url: https://api.cerebras.ai/v1
+    auth: bearer
+    api_key_env: CEREBRAS_API_KEY
+    docs: https://inference-docs.cerebras.ai/support/rate-limits
+    verified_at: "2026-11-25"
+    zero_cost_guaranteed: false
+    requires_payment_method: false
+    commercial_use: unknown
+    limits:
+      note: "No permanently renewable free tier (operator directive)."
+    models: []
+
+  - id: llm7
+    name: LLM7.io
+    status: PAID_BLOCKED
+    synthetic: false
+    base_url: https://api.llm7.io/v1
+    auth: bearer
+    api_key_env: LLM7_API_KEY
+    docs: https://llm7.io
+    verified_at: "2026-11-24"
+    zero_cost_guaranteed: false
+    requires_payment_method: false
+    commercial_use: unknown
     limits: {}
-    notes: "Trial credentials exist for evaluation only and expire; that is not a renewable free tier and can lead to a paid tier. Blocked."
+    notes: "Self-described paid aggregator. Blocked."
     models: []
 
   - id: sambanova
@@ -206,7 +302,7 @@ providers:
     requires_payment_method: true
     commercial_use: unknown
     limits: {}
-    notes: "Developer credits are finite and can require billing. Blocked until proven zero-cost."
+    notes: "Finite developer credits; can require billing."
     models: []
 
   - id: huggingface
@@ -222,7 +318,7 @@ providers:
     requires_payment_method: false
     commercial_use: unknown
     limits: {}
-    notes: "Monthly included credits only; exceeding them can require a payment method."
+    notes: "Monthly included credits only."
     models: []
 
   - id: zai

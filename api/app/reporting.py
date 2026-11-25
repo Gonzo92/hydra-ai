@@ -47,6 +47,66 @@ def _model_usage(provider_id: str) -> dict[str, dict]:
     return {r["model"]: {"requests": r["requests"], "tokens": int(r["tokens"])} for r in rows}
 
 
+def _provider_usage(provider_id: str) -> dict:
+    row = db.fetch_one(
+        "SELECT count(*) AS r24, coalesce(sum(total_tokens),0) AS t24, "
+        "count(*) FILTER (WHERE ok = false) AS f24 FROM request_log "
+        "WHERE provider = %s AND synthetic = false AND ts > now() - interval '24 hours'",
+        (provider_id,),
+    ) or {}
+    month = db.fetch_one(
+        "SELECT count(*) AS r30, coalesce(sum(total_tokens),0) AS t30 FROM request_log "
+        "WHERE provider = %s AND synthetic = false AND ts > now() - interval '30 days'",
+        (provider_id,),
+    ) or {}
+    return {
+        "day": {"requests": int(row.get("r24") or 0), "tokens": int(row.get("t24") or 0),
+                "failures": int(row.get("f24") or 0)},
+        "month": {"requests": int(month.get("r30") or 0), "tokens": int(month.get("t30") or 0)},
+    }
+
+
+def _capacity(provider, snap: dict | None) -> dict:
+    """Capacity is reported, derived or unknown. Never invented."""
+    limits = provider.limits or {}
+
+    if snap and snap.get("requests_limit") and snap.get("requests_reset_at") and snap.get("captured_at"):
+        window = (snap["requests_reset_at"] - snap["captured_at"]).total_seconds()
+        if window > 0:
+            per_day = int(round(snap["requests_limit"] * (86400 / window)))
+            return {
+                "source": "provider-headers",
+                "confidence": "verified",
+                "requests_per_window": snap["requests_limit"],
+                "window_seconds": int(window),
+                "daily_estimate": per_day,
+                "monthly_estimate": per_day * 30,
+                "basis": "provider-reported limit and reset header",
+            }
+
+    if limits.get("daily_requests_estimate"):
+        daily = int(limits["daily_requests_estimate"])
+        return {
+            "source": "derived",
+            "confidence": "estimated",
+            "requests_per_window": None,
+            "window_seconds": None,
+            "daily_estimate": daily,
+            "monthly_estimate": daily * 30,
+            "basis": limits.get("estimate_basis") or "derived from an observed interval",
+        }
+
+    return {
+        "source": "unknown",
+        "confidence": "none",
+        "requests_per_window": None,
+        "window_seconds": None,
+        "daily_estimate": None,
+        "monthly_estimate": None,
+        "basis": "provider exposes no quota headers and no documented derivation",
+    }
+
+
 def build_usage_payload(include_synthetic: bool = False) -> dict:
     if registry.loaded_at is None:
         registry.load()
@@ -74,6 +134,7 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
 
         snap = quota.provider_quota(provider.id)
         usage = _model_usage(provider.id)
+        capacity = _capacity(provider, quota.snapshot_for(provider.id))
 
         providers.append({
             "id": provider.id,
@@ -102,6 +163,8 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
                 **snap,
                 "reset_in_seconds": _countdown(snap.get("requests_reset_at") or snap.get("tokens_reset_at")),
             },
+            "capacity": capacity,
+            "usage": _provider_usage(provider.id),
             "models": [
                 {
                     "id": model.id,
@@ -132,6 +195,10 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
         "count(*) FILTER (WHERE status = 'running') AS running FROM task_queue"
     ) or {}
 
+    routable = [p for p in providers if p["routable"]]
+    known = [p for p in routable if p["capacity"]["daily_estimate"]]
+    agg_daily = sum(p["capacity"]["daily_estimate"] for p in known) if known else None
+
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "policy": {
@@ -139,7 +206,14 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
             "allow_restricted_terms": settings.allow_restricted_terms,
             "synthetic_routing": orchestrator.SYNTHETIC_ROUTING,
             "execution_mode": orchestrator.EXECUTION,
-            "routable_providers": sum(1 for p in providers if p["routable"]),
+            "routable_providers": len(routable),
+        },
+        "capacity": {
+            "aggregate_daily_estimate": agg_daily,
+            "aggregate_monthly_estimate": agg_daily * 30 if agg_daily is not None else None,
+            "providers_with_known_capacity": len(known),
+            "routable_providers": len(routable),
+            "basis": "Sum of provider-level estimates only. Models inside one provider are never summed as separate capacity, and unknown providers are excluded rather than guessed.",
         },
         "totals": {
             "requests_24h": int(totals.get("requests_24h") or 0),

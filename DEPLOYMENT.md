@@ -88,6 +88,28 @@ done
 Create the n8n owner account first (http://192.168.68.68:5678), then activate a
 workflow deliberately. They only call `GET /v1/usage`, which spends no quota.
 
+## Activating a provider
+
+1. Paste the key in **API Credentials** (stored Fernet-encrypted in Postgres).
+2. Probe authentication and discover models — nothing is printed except status:
+
+```bash
+cd /opt/hydra
+docker compose exec -T api python /app/scripts/probe_providers.py
+docker compose exec -T api python /app/scripts/inventory_models.py
+docker compose exec -T api python /app/scripts/smoke_models.py
+```
+
+3. Confirm zero cost from the provider's own data (OpenRouter returns
+   `usage.cost` and `pricing`), **not** just from a working key.
+4. Edit `registry/providers.yaml`: `status: FREE_VERIFIED`, `verified_at`, and a
+   model entry with `pricing_input_per_1m: 0.0` / `pricing_output_per_1m: 0.0`.
+5. Restart the api (or POST `/admin/api/registry/reload` from the dashboard).
+6. Run `bash scripts/acceptance.sh`.
+
+Providers that authenticate but cannot be proven free stay `FREE_UNVERIFIED` or
+`PAID_BLOCKED`; see `PROVIDERS.md` for Groq, Cloudflare, Mistral and Cohere.
+
 ## Backup
 
 ```bash

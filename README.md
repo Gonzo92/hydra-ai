@@ -58,8 +58,18 @@ curl http://192.168.68.68:8080/v1/chat/completions \
 ```
 
 Aliases: `hydra-auto`, `hydra-code`, `hydra-reasoning`, `hydra-fast`,
-`hydra-long-context`, `hydra-vision`. An alias only exists when a verified free
-model actually matches the capability.
+`hydra-long-context`, `hydra-vision` — all six are live.
+
+## Active free providers
+
+| Provider | Models | Notes |
+| --- | --- | --- |
+| OpenRouter | 4 `:free` models | `usage.cost = 0` verified live; 1M and 256K context |
+| Gemini | `gemini-2.5-flash-lite` | 1,048,576 context, free tier |
+| Pollinations | gpt-oss-20b | no key, 1 request / 45 s |
+
+Groq, Cloudflare, Mistral and Cohere are configured but **not routable** — see
+[PROVIDERS.md](PROVIDERS.md) for the evidence behind each decision.
 
 The local `mock` provider is `synthetic`: it never appears in alias routing,
 `/v1/usage` or real statistics unless `HYDRA_SYNTHETIC_ROUTING=true`.

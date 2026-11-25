@@ -169,7 +169,7 @@ $("#btn-refresh").addEventListener("click", () => load(current));
 
 function scheduleAutoRefresh(page) {
   if (timer) { clearInterval(timer); timer = null; }
-  if (["overview", "requests", "queue", "system"].includes(page)) {
+  if (["overview", "usage", "requests", "queue", "system"].includes(page)) {
     timer = setInterval(() => { if (!document.hidden) load(page, true); }, 10000);
   }
 }
@@ -252,6 +252,24 @@ async function renderOverview(silent) {
         <div class="metric">0.00<small>PLN</small></div>
         <div class="metric-label">${esc(ov.cost_basis || "")}</div>
         <div class="metric-label mono dim">execution: ${esc(ov.execution_mode || "direct")}</div>
+      </div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="grid g3">
+      <div class="card">
+        <h2>Capacity · daily <span class="source-chip estimated">estimated</span></h2>
+        <div class="metric">${quotas.capacity && quotas.capacity.aggregate_daily_estimate !== null ? fmtInt(quotas.capacity.aggregate_daily_estimate) : "unknown"}<small>req</small></div>
+        <div class="metric-label">${quotas.capacity ? `${quotas.capacity.providers_with_known_capacity} of ${quotas.capacity.routable_providers} providers report or derive a limit` : ""}</div>
+      </div>
+      <div class="card">
+        <h2>Capacity · monthly <span class="source-chip estimated">estimated</span></h2>
+        <div class="metric">${quotas.capacity && quotas.capacity.aggregate_monthly_estimate !== null ? fmtInt(quotas.capacity.aggregate_monthly_estimate) : "unknown"}<small>req</small></div>
+        <div class="metric-label">unknown providers are excluded, never guessed</div>
+      </div>
+      <div class="card">
+        <h2>Usage · 24h / 30d</h2>
+        <div class="metric">${fmtInt((quotas.totals || {}).requests_24h || 0)}<small>req</small></div>
+        <div class="metric-label">${fmtInt((quotas.totals || {}).tokens_24h || 0)} tokens today · synthetic excluded</div>
       </div>
     </div>
     <div style="height:12px"></div>
@@ -424,6 +442,30 @@ async function renderUsage() {
         </tbody>
       </table>
       </div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>Capacity &amp; usage per provider</h2>
+      <div class="table-scroll">
+      <table>
+        <thead><tr><th>Provider</th><th>Capacity source</th><th class="num">Daily est.</th><th class="num">Monthly est.</th><th class="num">24h req</th><th class="num">24h tok</th><th class="num hide-mobile">30d req</th><th class="num hide-mobile">30d tok</th></tr></thead>
+        <tbody>
+          ${(quotas.providers || []).map((p) => `
+            <tr>
+              <td class="mono">${esc(p.id)}${p.routable ? "" : ' <span class="tag off">blocked</span>'}</td>
+              <td><span class="source-chip ${p.capacity.source === "unknown" ? "unknown" : p.capacity.source === "derived" ? "estimated" : "provider"}">${esc(p.capacity.source)}</span>
+                <span class="small dim">${esc(p.capacity.confidence)}</span></td>
+              <td class="num mono">${p.capacity.daily_estimate === null ? '<span class="dim">unknown</span>' : fmtInt(p.capacity.daily_estimate)}</td>
+              <td class="num mono">${p.capacity.monthly_estimate === null ? '<span class="dim">unknown</span>' : fmtInt(p.capacity.monthly_estimate)}</td>
+              <td class="num mono">${fmtInt(p.usage.day.requests)}</td>
+              <td class="num mono">${fmtInt(p.usage.day.tokens)}</td>
+              <td class="num mono hide-mobile">${fmtInt(p.usage.month.requests)}</td>
+              <td class="num mono hide-mobile">${fmtInt(p.usage.month.tokens)}</td>
+            </tr>`).join("") || `<tr><td colspan="8" class="empty">no providers</td></tr>`}
+        </tbody>
+      </table>
+      </div>
+      <div class="small dim" style="margin-top:10px">${esc((quotas.capacity || {}).basis || "")}</div>
     </div>
     <div style="height:12px"></div>
     <div class="grid g2">

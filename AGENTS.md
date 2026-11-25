@@ -41,6 +41,28 @@ HYDRA API key: `grep HYDRA_API_KEY /opt/hydra/.env`.
 **without** the FastAPI lifespan, so the DB pool is not initialised. Use the HTTP
 API (`/admin/api/...`) or psql instead of calling internals in a bare process.
 
+## Provider ops scripts (never print credentials)
+
+```bash
+docker compose exec -T api python /app/scripts/probe_providers.py    # auth + model discovery
+docker compose exec -T api python /app/scripts/inventory_models.py   # filtered candidates
+docker compose exec -T api python /app/scripts/smoke_models.py       # real request per candidate
+docker compose exec -T api python /app/scripts/evidence.py           # pricing/context evidence
+docker compose exec -T api python /app/scripts/vision_test.py        # image capability
+bash scripts/acceptance.sh                                           # 20 live checks
+```
+
+## The Groq lesson
+
+A working key is not proof of free inference. Groq authenticates and returns
+free-tier-looking rate headers (1000 req / 8000 tok per minute), yet its
+`/models` payload advertises real prices ($0.15 / $0.60 per 1M for gpt-oss-120b).
+It is therefore `FREE_UNVERIFIED` and non-routable. Do not flip it to
+`FREE_VERIFIED` without operator confirmation from the Groq console.
+
+Mistral and Cohere also authenticate but stay `PAID_BLOCKED` by policy. Do not
+"just try" them.
+
 ## Known quirks
 
 - PowerShell `Set-Content -Encoding utf8` adds a BOM that breaks SQL/Python and

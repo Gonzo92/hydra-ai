@@ -1,63 +1,99 @@
-# Provider registry
+# Provider registry — Phase 3
 
 Source of truth: [`registry/providers.yaml`](registry/providers.yaml).
-Only `FREE_VERIFIED` providers with proven zero pricing are ever routable.
+Only `FREE_VERIFIED` + `zero_cost_guaranteed` + pricing `0/0` is ever routable.
 
-| Provider | Status | Verified | Zero-cost guarantee | Credentials | Notes |
+| Provider | Status | Evidence (2026-11-25) | Routable |
+| --- | --- | --- | --- |
+| **openrouter** | FREE_VERIFIED | 4 `:free` models verified live, `usage.cost = 0`, `/models` pricing `0/0` | 4 models |
+| **gemini** | FREE_VERIFIED | flash-lite HTTP 200 with real usage; free tier per Google docs | 1 model |
+| **pollinations** | FREE_VERIFIED | HTTP 200, `user_tier=anonymous`, no key/card, 45 s spacing | 1 model |
+| **groq** | FREE_UNVERIFIED | key works; headers show 1000 req / 8000 tok per minute, but `/models` advertises **non-zero prices** | blocked |
+| **cloudflare** | REQUIRES_CONFIGURATION | token stored, **`CLOUDFLARE_ACCOUNT_ID` missing** | blocked |
+| **mistral** | PAID_BLOCKED | key authenticates (51 models) but free API access was withdrawn | blocked |
+| **cohere** | PAID_BLOCKED | key authenticates (37 models) but trial credentials are evaluation-only | blocked |
+| **cerebras** | PAID_BLOCKED | no renewable free tier | blocked |
+| **llm7** | PAID_BLOCKED | paid aggregator | blocked |
+| sambanova / nvidia / huggingface / zai | REQUIRES_CONFIGURATION | no key configured | blocked |
+| mock | FREE_VERIFIED (synthetic) | local test double | excluded |
+
+## Active models
+
+| Model id | Provider | Context | Tools | Vision | Capabilities |
 | --- | --- | --- | --- | --- | --- |
-| mock | FREE_VERIFIED (synthetic) | 2026-11-24 | yes (local) | none | Excluded from routing and from real statistics |
-| pollinations | FREE_VERIFIED | 2026-11-25 | yes (anonymous tier) | none | 1 req / 45 s per IP |
-| groq | REQUIRES_CONFIGURATION | — | unverified | API key | Free-tier headers must be confirmed |
-| openrouter | REQUIRES_CONFIGURATION | — | unverified | API key | Only `:free` model ids are accepted |
-| gemini | REQUIRES_CONFIGURATION | — | unverified | API key | Free tier trains on prompts |
-| cloudflare | REQUIRES_CONFIGURATION | — | unverified | **token + account id** | Overage billable |
-| sambanova | REQUIRES_CONFIGURATION | — | unverified | API key | — |
-| nvidia | REQUIRES_CONFIGURATION | — | unverified | API key | Finite credits, may need billing |
-| huggingface | REQUIRES_CONFIGURATION | — | unverified | token | Monthly credits only |
-| zai | REQUIRES_CONFIGURATION | — | unverified | API key | — |
-| cerebras | PAID_BLOCKED | 2026-11-25 | no | — | No permanently renewable free tier (operator directive) |
-| mistral | PAID_BLOCKED | 2026-11-25 | no | — | Free mode no longer includes API access (operator directive) |
-| cohere | PAID_BLOCKED | 2026-11-25 | no | — | Trial credentials are evaluation-only and expire |
-| llm7 | PAID_BLOCKED | 2026-11-24 | no | — | Self-described paid aggregator |
+| `nvidia/nemotron-3.5-lightning:free` | openrouter | 1,000,000 | yes | no | auto, reasoning, fast, long-context |
+| `nvidia/nemotron-3.5-super-vl:free` | openrouter | 1,000,000 | yes | **yes** | auto, vision, long-context |
+| `recursive/flint-v1.0:free` | openrouter | 262,144 | yes | no | auto, code, long-context |
+| `liquid/lfm-3-1.7b:free` | openrouter | 262,144 | yes | no | auto, fast, long-context |
+| `gemini-2.5-flash-lite` | gemini | 1,048,576 | yes | no | auto, fast, long-context |
+| `openai` (gpt-oss-20b) | pollinations | — | yes | no | auto, code, reasoning, fast |
 
-## Policy rules enforced at runtime
+Aliases: all six exist — `hydra-auto`, `hydra-code`, `hydra-reasoning`,
+`hydra-fast`, `hydra-long-context`, `hydra-vision` (vision only from OpenRouter VL).
 
-1. `status == FREE_VERIFIED`
-2. `zero_cost_guaranteed == true`
-3. `requires_payment_method == false`
-4. model price is explicitly `0 / 0` per 1M tokens
-5. `commercial_use != restricted` unless explicitly allowed
-6. **`zero_cost_model_suffix`** — OpenRouter models must end in `:free`
-7. `extra_env_required` — e.g. Cloudflare needs `CLOUDFLARE_ACCOUNT_ID`
-8. provider not in cooldown, enabled in the dashboard, key present
-9. synthetic providers are excluded unless explicitly requested or
-   `HYDRA_SYNTHETIC_ROUTING=true`
+## Why Groq is not routable
 
-## Verified evidence
+This is the trap the project exists to avoid. A working key is **not** proof of
+free inference:
 
-**pollinations** — `POST https://text.pollinations.ai/openai/chat/completions`
-returned HTTP 200 with `user_tier: "anonymous"`, real `usage` accounting and no
-key. The anonymous tier enforces one reply per 45 s per IP; beyond that it returns
-HTTP 402 `FREE_LIMIT` with a `Retry after Ns` message that the orchestrator parses
-into a precise cooldown. No payment method exists on that tier.
+- `GET /models` on Groq returns `pricing.prompt = 0.00000015` and
+  `pricing.completion = 0.0000006` for `gpt-oss-120b`, i.e. $0.15 / $0.60 per 1M.
+- Live responses carry `x-ratelimit-limit-requests: 1000` and
+  `x-ratelimit-limit-tokens: 8000`, which look like free-tier limits.
+- The API exposes no plan or billing status, so free-tier membership cannot be
+  proven from outside the console.
 
-**llm7** — describes itself as "One LLM API. Over 50% lower prices."; keyless
-probe returned `model_unavailable`. Paid aggregator, blocked.
+Therefore Groq is `FREE_UNVERIFIED`: the integration is complete and its models
+are listed with their real list prices (which keeps them non-routable by
+construction). To activate it, confirm in the Groq console that the account has
+no billing and is on the free tier, then change `status` to `FREE_VERIFIED` and
+set the prices to `0.0` — only if that is truly the case.
 
-## What each pending provider still needs
+## Why Mistral and Cohere stay blocked
 
-1. Create the key at the provider (links in the dashboard under API Credentials).
-2. Paste it in **API Credentials**; it is encrypted with `HYDRA_SECRET_KEY`.
-3. Confirm from official docs that the specific model is priced 0 in and 0 out.
-4. Add the model entry with `pricing_input_per_1m: 0.0`,
-   `pricing_output_per_1m: 0.0`, its `capabilities`, and (for OpenRouter) the
-   `:free` suffix.
-5. Set `status: FREE_VERIFIED`, record `verified_at` and the evidence.
-6. **Settings → Reload registry**, then send one real request to prove it.
+Both keys authenticate and enumerate dozens of models. Authentication says
+nothing about billing. Per the operator's Phase 2 directive Mistral no longer
+includes API access in its free mode, and Cohere trial keys are evaluation-only.
+Routing either would violate the zero-cost policy, so both remain `PAID_BLOCKED`
+with the working credentials still stored (no data lost).
 
-## Rules for future entries
+## Cloudflare: what is missing
 
-- Never guess limits; leave them empty and write "unverified".
-- Never mark a provider verified on the strength of a blog post.
-- Do not trial a paid provider "just to see"; it violates the zero-cost policy.
-- Re-verify monthly: free tiers change without notice.
+The API token is stored and was verified as present. Model discovery cannot even
+be attempted because the base URL needs the account id:
+
+```
+https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1
+```
+
+Set `CLOUDFLARE_ACCOUNT_ID` in `/opt/hydra/.env` (from the Cloudflare dashboard
+URL or `wrangler whoami`) and restart the api. Even then, routing stays blocked
+because the free daily "neurons" allowance is account-wide and overage is
+billable.
+
+## Quota reality
+
+| Provider | Source | Confidence |
+| --- | --- | --- |
+| pollinations | derived: 86400 / 45 s = **1920 req/day** | estimated |
+| openrouter | no quota headers returned | unknown |
+| gemini | Google no longer publishes per-model numbers (AI Studio only) | unknown |
+
+Groq does return headers, but it is not routable, so those numbers are deliberately
+not used for capacity. The dashboard never sums models inside one provider, and
+excludes unknown providers from the aggregate instead of guessing.
+
+## Runbook: activate a key that already authenticates
+
+```bash
+cd /opt/hydra
+docker compose exec -T api python /app/scripts/probe_providers.py    # auth + model discovery
+docker compose exec -T api python /app/scripts/inventory_models.py   # candidate list
+docker compose exec -T api python /app/scripts/smoke_models.py       # one real request per candidate
+```
+
+Then edit `registry/providers.yaml`: set `status: FREE_VERIFIED`, record
+`verified_at`, add the model with `pricing_*_per_1m: 0.0`, then restart the api
+(or POST `/admin/api/registry/reload` with a dashboard session).
+
+Scripts never print credentials — only presence, length, HTTP status and models.

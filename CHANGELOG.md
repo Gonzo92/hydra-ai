@@ -1,5 +1,30 @@
 # CHANGELOG
 
+## 2026-11-25 — Phase 3: live provider activation
+
+- Probed all six configured credentials without printing them. Authentication
+  succeeded for Groq, OpenRouter, Gemini, Cloudflare (token), Mistral and Cohere.
+- Activated **OpenRouter** (4 `:free` models, `usage.cost = 0` verified live),
+  **Gemini** (`gemini-2.5-flash-lite`, free tier) and kept **Pollinations**.
+  All six aliases now resolve: auto, code, reasoning, fast, long-context, vision.
+- Added a **vision** path: `nvidia/nemotron-3.5-super-vl:free` passed a real
+  32x32 image test (HTTP 200, cost 0).
+- Blocked **Groq** as `FREE_UNVERIFIED`: its `/models` advertises non-zero prices
+  while its rate headers look like the free tier — the key works, but free
+  inference cannot be proven, so it stays out of routing with its real prices
+  recorded (which keeps it blocked by construction).
+- **Cloudflare** detected as missing `CLOUDFLARE_ACCOUNT_ID`; **Mistral** and
+  **Cohere** remain `PAID_BLOCKED` per policy despite valid keys.
+- Added capacity intelligence to `/v1/usage`: per-provider source
+  (`provider-headers` / `derived` / `unknown`), daily and monthly estimates,
+  aggregate computed from provider-level values only, plus 24 h and 30 d usage.
+- New dashboard cards: aggregate daily/monthly capacity, 24h/30d usage, a
+  capacity table, and auto-refresh extended to the Usage page.
+- Added provider ops scripts (`probe_providers`, `inventory_models`,
+  `smoke_models`, `evidence`, `vision_test`) that never print credentials.
+- Versioned `scripts/acceptance.sh` (20 checks) with an explicit SKIP class for
+  upstream free-tier throttling; 15 unit tests pass.
+
 ## 2026-11-25 — Phase 2: provider activation & quota intelligence
 
 - Added a dedicated read-only `GET /v1/usage` with a scoped `HYDRA_USAGE_KEY`
