@@ -10,6 +10,9 @@ const state = {
   bootstrap: null,
   prefs: {},
   installEvent: null,
+  contextMemories: [],
+  temporary: false,
+  memCat: "",
 };
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -76,7 +79,7 @@ $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("#login-err").textContent = "";
   try {
-    await api("/admin/api/login", { method: "POST", body: { password: $("#password").value } });
+    await api("/admin/api/login", { method: "POST", body: { username: $("#username").value || "admin", password: $("#password").value } });
     $("#password").value = "";
     showApp();
     await boot();
@@ -267,6 +270,7 @@ async function send() {
           assistant.content = obj.content;
           updateStreamingBubble(assistant.content);
         } else if (obj.type === "done") {
+          state.contextMemories = obj.context_memories || [];
           assistant.__streaming = false;
           assistant.provider = obj.provider;
           assistant.model = obj.model;
@@ -637,3 +641,171 @@ if ("serviceWorker" in navigator) {
     }
   }
 })();
+
+
+/* ================= Phase 5.1: memory, users, temporary chats ================= */
+
+async function renderMemory() {
+  const cats = ["episodic", "semantic", "behavioral", "decision", "project", "procedural"];
+  const active = state.memCat || "";
+  const [summary, prefs] = await Promise.all([
+    api("/assistant/api/memories/summary"),
+    api("/assistant/api/preferences"),
+  ]);
+  const list = await api(`/assistant/api/memories?category=${encodeURIComponent(active)}`);
+  $("#mem-enabled").checked = String(prefs.preferences.memory_enabled ?? "true") !== "false";
+
+  const chip = (id, label, n) => `<button class="pill" data-mcat="${id}" style="padding:7px 14px;font-size:12px;${active === id ? "border-color:var(--text);color:var(--text)" : ""}">${label}${n !== undefined ? ` <span style="color:var(--dim)">${n}</span>` : ""}</button>`;
+  const counts = summary.by_category || {};
+  const total = cats.reduce((a, c) => a + ((counts[c] || {}).total || 0), 0);
+
+  $("#mem-list").innerHTML = `
+    <div class="grid2" style="margin-bottom:14px">
+      <div class="metric"><div class="k">Zapisane fakty</div><div class="v">${summary.total}</div><div class="s">lokalnie, na Pi</div></div>
+      <div class="metric"><div class="k">Projekty</div><div class="v">${(summary.projects || []).filter((p) => p.project !== "(none)").length}</div><div class="s">z pamięci</div></div>
+    </div>
+    <div class="actions" style="justify-content:flex-start;margin-bottom:14px;gap:8px">
+      ${chip("", "wszystko", total)}${cats.map((c) => chip(c, c, (counts[c] || {}).total || 0)).join("")}
+    </div>
+    ${(summary.projects || []).filter((p) => p.project !== "(none)").length ? `<div class="row-sub" style="margin-bottom:10px">projekty: ${summary.projects.filter((p) => p.project !== "(none)").map((p) => `${esc(p.project)} (${p.count})`).join(" · ")}</div>` : ""}
+    <div class="actions" style="justify-content:flex-start;margin-bottom:14px;gap:8px">
+      <button class="pill" data-memact="add">+ fakt</button>
+      <button class="pill" data-memact="export">eksport</button>
+      <button class="pill" data-memact="consolidate">konsoliduj</button>
+      <button class="pill" data-memact="search">szukaj</button>
+    </div>
+    <div id="mem-search-host"></div>
+    ${(list.memories || []).map((m) => `
+      <div class="row-item">
+        <div class="row-main">
+          <div class="row-title">${esc(m.value)}</div>
+          <div class="row-sub">${esc(m.category)} · ${esc(m.origin)} · ${Math.round((m.confidence || 0) * 100)}% · ${esc(m.label || "notatka")}${m.project ? " · " + esc(m.project) : ""}</div>
+        </div>
+        <button class="icon-btn" data-mem-edit="${m.id}" title="Edytuj">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 20h4l10-10-4-4L4 16z"/></svg>
+        </button>
+        <button class="icon-btn" data-mem-del="${m.id}" title="Usuń">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>`).join("") || '<div class="empty">Brak pamięci w tej kategorii.</div>'}`;
+}
+
+document.addEventListener("click", async (e) => {
+  const cat = e.target.closest("[data-mcat]");
+  if (cat) { state.memCat = cat.dataset.mcat; return renderMemory(); }
+  const memact = e.target.closest("[data-memact]");
+  if (memact) return memoryAction(memact.dataset.memact);
+  const edit = e.target.closest("[data-mem-edit]");
+  if (edit) {
+    const id = edit.dataset.memEdit;
+    const value = prompt("Nowa treść (stara wersja zostanie oznaczona jako zastąpiona)");
+    if (!value) return;
+    await api(`/assistant/api/memories/${id}`, { method: "PATCH", body: { value } });
+    return renderMemory();
+  }
+});
+
+async function memoryAction(kind) {
+  if (kind === "add") return memorySheet();
+  if (kind === "export") {
+    const ex = await api("/assistant/api/memories/export");
+    const blob = new Blob([ex.markdown], { type: "text/markdown" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "hydra-memory.md";
+    a.click();
+    return;
+  }
+  if (kind === "consolidate") {
+    const r = await api("/assistant/api/memories/consolidate", { method: "POST", body: {} });
+    toast(`Scalono ${r.merged} z ${r.scanned} rekordów`);
+    return renderMemory();
+  }
+  if (kind === "search") {
+    const q = prompt("Szukaj w pamięci");
+    if (!q) return;
+    const r = await api(`/assistant/api/memories?q=${encodeURIComponent(q)}`);
+    $("#mem-search-host").innerHTML = `<div class="row-sub" style="margin-bottom:10px">wyniki dla „${esc(q)}”: ${r.memories.length}</div>`;
+    return;
+  }
+}
+
+$("#btn-temp")?.addEventListener("click", async () => {
+  const make = !state.temporary;
+  const c = await api("/assistant/api/conversations", { method: "POST", body: { model: $("#model-select").value || "hydra-auto", temporary: make } });
+  state.conversation = { id: c.id, title: c.title, model: c.model, temporary: make };
+  state.temporary = make;
+  state.messages = [];
+  renderMessages();
+  $("#chat-title").textContent = make ? "Rozmowa tymczasowa" : c.title;
+  $("#chat-meta").textContent = make ? "bez pamięci" : "";
+  toast(make ? "Tryb tymczasowy: nic nie trafi do pamięci" : "Tryb normalny");
+});
+
+$("#btn-context")?.addEventListener("click", () => {
+  const mems = state.contextMemories || [];
+  sheet(`<h3>Kontekst użyty w odpowiedzi</h3>` + (mems.length ? mems.map((m) => `
+    <div class="row-item"><div class="row-main">
+      <div class="row-title">${esc(m.value)}</div>
+      <div class="row-sub">${esc(m.category)} · ${esc(m.origin)}${m.project ? " · " + esc(m.project) : ""}</div>
+    </div></div>`).join("") : '<div class="empty">Brak pamięci użytych w tej odpowiedzi.</div>'));
+});
+
+async function usersSheet() {
+  const data = await api("/assistant/api/users");
+  sheet(`<h3>Użytkownicy</h3>
+    ${data.users.map((u) => `
+      <div class="row-item">
+        <div class="row-main">
+          <div class="row-title">${esc(u.username)} ${u.role === "admin" ? "· admin" : ""}${u.enabled ? "" : " · wyłączony"}</div>
+          <div class="row-sub">${u.conversations} rozmów · ${u.memories} pamięci · ${u.tasks} zadań</div>
+        </div>
+        <button class="pill" data-urole="${u.id}" data-current="${u.role}">${u.role === "admin" ? "→ user" : "→ admin"}</button>
+        <button class="pill" data-utoggle="${u.id}" data-enabled="${u.enabled}">${u.enabled ? "wyłącz" : "włącz"}</button>
+        <button class="icon-btn" data-udel="${u.id}" title="Usuń">×</button>
+      </div>`).join("")}
+    <div class="section-label">Nowy użytkownik</div>
+    <input id="nu-name" placeholder="nazwa (a-z0-9._-)" />
+    <div style="height:8px"></div>
+    <input id="nu-pass" type="password" placeholder="hasło (min. 10 znaków)" />
+    <div style="height:8px"></div>
+    <select id="nu-role"><option value="user">user</option><option value="admin">admin</option></select>
+    <div style="height:12px"></div>
+    <button class="pill solid" id="nu-create" style="width:100%;justify-content:center">Utwórz</button>
+  `, (root) => {
+    root.addEventListener("click", async (ev) => {
+      const role = ev.target.closest("[data-urole]");
+      if (role) {
+        await api(`/assistant/api/users/${role.dataset.urole}`, { method: "PATCH", body: { role: role.dataset.current === "admin" ? "user" : "admin" } });
+        return usersSheet();
+      }
+      const tog = ev.target.closest("[data-utoggle]");
+      if (tog) {
+        await api(`/assistant/api/users/${tog.dataset.utoggle}`, { method: "PATCH", body: { enabled: tog.dataset.enabled !== "true" } });
+        return usersSheet();
+      }
+      const del = ev.target.closest("[data-udel]");
+      if (del) {
+        if (!confirm("Usunąć użytkownika wraz z jego rozmowami, pamięcią i zadaniami?")) return;
+        await api(`/assistant/api/users/${del.dataset.udel}`, { method: "DELETE" });
+        return usersSheet();
+      }
+      if (ev.target.id === "nu-create") {
+        const username = root.querySelector("#nu-name").value.trim();
+        const password = root.querySelector("#nu-pass").value;
+        try {
+          await api("/assistant/api/users", { method: "POST", body: { username, password, role: root.querySelector("#nu-role").value } });
+          toast("Utworzono " + username);
+          usersSheet();
+        } catch (err) { toast(String(err.message)); }
+      }
+    });
+  });
+}
+
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest('[data-action="users"], [data-action="context"]');
+  if (!btn) return;
+  if (btn.dataset.action === "users") usersSheet();
+  if (btn.dataset.action === "context") $("#btn-context")?.click();
+});

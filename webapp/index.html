@@ -31,7 +31,8 @@
       </div>
       <h1>HYDRA</h1>
       <p>prywatny asystent · zero kosztów</p>
-      <input type="password" id="password" placeholder="Hasło administratora" autocomplete="current-password" required />
+      <input type="text" id="username" placeholder="Użytkownik" autocomplete="username" value="admin" style="margin-bottom:8px" />
+      <input type="password" id="password" placeholder="Hasło" autocomplete="current-password" required />
       <div style="height:12px"></div>
       <button class="pill solid" type="submit" style="width:100%;justify-content:center">Wejdź</button>
       <div class="err" id="login-err"></div>
@@ -112,6 +113,8 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15 5l-7 7 7 7"/></svg>
           </button>
           <div class="chat-title" id="chat-title">Nowa rozmowa</div>
+          <button class="icon-btn" id="btn-temp" title="Rozmowa tymczasowa">T</button>
+          <button class="icon-btn" id="btn-context" title="Kontekst użyty">C</button>
           <div class="chat-meta" id="chat-meta"></div>
         </div>
         <div class="messages" id="messages"></div>
@@ -212,6 +215,12 @@
             <div class="section-label">Konto</div>
             <div class="row-item"><div class="row-main"><div class="row-title">Sesja</div><div class="row-sub" id="set-session">—</div></div>
               <button class="pill" data-action="logout">Wyloguj</button></div>
+            <div class="section-label">Pamięć i ekstrakcja</div>
+            <label class="hstack" style="gap:8px;color:var(--muted);font-size:13px"><input type="checkbox" id="set-autoextract" style="width:auto" /> automatyczna ekstrakcja pamięci</label>
+            <div style="height:8px"></div>
+            <input id="set-cap" type="number" min="0" placeholder="dzienny limit zapytań (0 = brak)" />
+            <div class="section-label">Administracja</div>
+            <button class="pill" data-action="users" id="btn-users">Użytkownicy</button>
             <div class="section-label">O HYDRA</div>
             <div class="row-sub" id="set-about">—</div>
             <div style="height:20px"></div>

@@ -40,6 +40,7 @@ async def lifespan(app: FastAPI):
     registry.load()
     _seed_states()
     _prune_counters()
+    auth.ensure_admin()
     worker = asyncio.create_task(tasks.worker_loop())
     try:
         yield
@@ -170,12 +171,15 @@ async def read_task(task_id: str, request: Request):
 
 @app.post("/admin/api/login")
 async def login(response: Response, payload: dict = Body(...)):
+    username = str(payload.get("username") or "admin").strip().lower()
     password = str(payload.get("password") or "")
-    stored = auth.admin_hash()
-    if not stored or not auth.verify_password(password, stored):
+    row = db.fetch_one(
+        "SELECT * FROM users WHERE lower(username) = %s AND enabled", (username,)
+    )
+    if not row or not auth.verify_password(password, row["password_hash"]):
         raise HTTPException(status_code=401, detail="invalid credentials")
-    auth.issue_session(response)
-    return {"ok": True, "user": "admin"}
+    auth.issue_session(response, row)
+    return {"ok": True, "user": row["username"], "role": row["role"]}
 
 
 @app.post("/admin/api/logout")
@@ -186,8 +190,13 @@ async def logout(response: Response):
 
 @app.get("/admin/api/session")
 async def session(request: Request):
-    user = auth.session_user(request)
-    return {"authenticated": bool(user), "user": user}
+    user = auth.current_user(request)
+    return {
+        "authenticated": bool(user),
+        "user": user["username"] if user else None,
+        "role": user["role"] if user else None,
+        "display_name": user.get("display_name") if user else None,
+    }
 
 
 @app.post("/admin/api/password")
@@ -490,6 +499,7 @@ async def reload_registry(request: Request):
     registry.load()
     _seed_states()
     _prune_counters()
+    auth.ensure_admin()
     return {"ok": True, "providers": len(registry.providers)}
 
 

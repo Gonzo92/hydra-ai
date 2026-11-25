@@ -1,5 +1,50 @@
 # CHANGELOG
 
+## 2026-11-25 — Phase 5.1: multi-user + local memory
+
+- **Multi-user auth**: `users` table (uuid, username, argon2 hash, role
+  admin/user, enabled). Sessions carry uid+role; `require_user` / `require_admin`
+  enforced server-side. No public registration endpoint exists.
+- **Owner isolation**: conversations, memories, tasks, preferences and per-user
+  usage are all scoped by `owner_id` in SQL. Cross-user reads return 404.
+  Existing Phase 5 data was adopted by the first admin (idempotent migration).
+- **Per-user quota accounting**: `request_log.user_id` is now recorded by the
+  gateway; a configurable `daily_request_cap` returns 429 with a clear payload.
+- **Six memory categories** (episodic, semantic, behavioral, decision, project,
+  procedural) with source refs, project, confidence, explicit/inferred origin,
+  status, superseded_by and relevance.
+- **Automatic extraction** runs after each non-temporary turn using deterministic
+  heuristics (decisions, preferences, project statements, episodic result
+  summaries). Secrets are rejected by regex. **No inference is spent** on
+  extraction; an LLM extractor is intentionally not enabled.
+- **Consolidation** endpoint: bounded scan, dedupes exact duplicates by
+  superseding them (never silently overwriting), logs to `memory_runs`.
+- **Corrections** create a new record and mark the old one `superseded`, keeping
+  history instead of overwriting.
+- **Temporary conversations** exclude extraction and can be created from the UI.
+- **Context-used view** returns the exact memories injected into each response.
+- UI: login with username, memory screen with category chips, summary, project
+  list, add/edit/delete/export/consolidate, temporary-chat toggle, context button,
+  and an admin users sheet (create, role, enable/disable, delete).
+- Tests: `scripts/test-multiuser.sh` (26 checks) + Phase 4/5 regressions.
+
+### Deferred with evidence (not done)
+
+- **pgvector / local embeddings**: not enabled. The `postgres:16-alpine` image
+  does not ship the `vector` extension, and adding it means replacing the
+  database image (destructive migration) or loading ~250-500 MB of ONNX runtime
+  on a Pi already at 4.2/7.9 GB. Retrieval therefore stays hybrid **FTS +
+  category + project + recency + relevance**, which is a documented limitation,
+  not a silent downgrade.
+- Push notifications, n8n owner setup and Tailscale login remain blocked.
+
+### Fixed in Phase 5.1
+
+- `DELETE /memories/{id}` returned 200 for a foreign id (it deleted nothing but
+  did not refuse). It now 404s after an ownership check.
+- Regex with an inline `(?i)` flag crashed the API at import; split into two
+  patterns plus a helper.
+
 ## 2026-11-25 — Phase 5: personal assistant + Obsidian PWA
 
 - Added a persistent conversation engine: conversations, message history,

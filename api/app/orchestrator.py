@@ -349,12 +349,12 @@ def _retry_after(resp, text: str) -> float | None:
 
 def _log(request_id: str, alias: str, cand: Candidate | None, status: int | None, ok: bool,
          latency_ms: int, usage: dict | None, stream: bool, client_name: str, error: str | None,
-         priority: str | None = None) -> None:
+         priority: str | None = None, user_id: str | None = None) -> None:
     usage = usage or {}
     db.execute(
         "INSERT INTO request_log (request_id, alias, provider, model, status, ok, latency_ms, "
-        "prompt_tokens, completion_tokens, total_tokens, tokens_source, stream, client, error, synthetic, priority) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        "prompt_tokens, completion_tokens, total_tokens, tokens_source, stream, client, error, synthetic, priority, user_id) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (
             request_id, alias,
             cand.provider.id if cand else None,
@@ -365,6 +365,7 @@ def _log(request_id: str, alias: str, cand: Candidate | None, status: int | None
             stream, client_name, (error or "")[:800] or None,
             bool(cand and cand.provider.synthetic),
             priority,
+            user_id,
         ),
     )
 
@@ -395,7 +396,8 @@ def _usage_or_estimate(data: dict, payload: dict) -> tuple[dict, str]:
 
 
 async def complete(payload: dict, alias: str, client_name: str, request_id: str,
-                   only: str | None = None, priority: str = "normal") -> dict:
+                   only: str | None = None, priority: str = "normal",
+                   user_id: str | None = None) -> dict:
     dkey = _dedupe_key(payload, alias, only)
     async with _dedupe_lock:
         hit = _dedupe.get(dkey)
@@ -449,7 +451,7 @@ async def complete(payload: dict, alias: str, client_name: str, request_id: str,
                 mark_success(cand.provider.id, elapsed)
                 mark_model_success(cand.provider.id, cand.model.id, elapsed)
                 record_usage(cand.provider.id, actual)
-                _log(request_id, alias, cand, 200, True, elapsed, usage, False, client_name, None, priority)
+                _log(request_id, alias, cand, 200, True, elapsed, usage, False, client_name, None, priority, user_id)
                 data["hydra"] = {
                     "alias": f"hydra-{alias}",
                     "provider": cand.provider.id,
@@ -468,7 +470,7 @@ async def complete(payload: dict, alias: str, client_name: str, request_id: str,
             retry_after = _retry_after(resp, message)
             _record_failure(cand.provider.id, cand.model.id, resp.status_code, message, retry_after)
             _log(request_id, alias, cand, resp.status_code, False, elapsed, None, False,
-                 client_name, message, priority)
+                 client_name, message, priority, user_id)
             attempts.append({"provider": cand.provider.id, "model": cand.model.id,
                              "status": resp.status_code, "error": message[:160]})
             if resp.status_code == 429:
@@ -484,7 +486,8 @@ async def complete(payload: dict, alias: str, client_name: str, request_id: str,
 
 
 async def stream(payload: dict, alias: str, client_name: str, request_id: str,
-                 only: str | None = None, priority: str = "normal"):
+                 only: str | None = None, priority: str = "normal",
+                 user_id: str | None = None):
     candidates, rejected = candidates_for(alias, only=only, priority=priority)
     if not candidates:
         raise HTTPException(status_code=503,
@@ -524,7 +527,7 @@ async def stream(payload: dict, alias: str, client_name: str, request_id: str,
             retry_after = _retry_after(resp, text)
             _record_failure(cand.provider.id, cand.model.id, resp.status_code, text, retry_after)
             _log(request_id, alias, cand, resp.status_code, False, elapsed, None, True,
-                 client_name, text, priority)
+                 client_name, text, priority, user_id)
             attempts.append({"provider": cand.provider.id, "status": resp.status_code, "error": text[:160]})
             continue
 
@@ -556,7 +559,7 @@ async def stream(payload: dict, alias: str, client_name: str, request_id: str,
                 mark_success(chosen.provider.id, elapsed)
                 mark_model_success(chosen.provider.id, chosen.model.id, elapsed)
                 _log(request_id, alias, chosen, 200, True, elapsed, usage or None, True,
-                     client_name, None, priority)
+                     client_name, None, priority, user_id)
                 try:
                     await context.__aexit__(None, None, None)
                 except Exception:

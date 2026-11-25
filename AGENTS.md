@@ -80,6 +80,20 @@ Mistral and Cohere also authenticate but stay `PAID_BLOCKED` by policy. Do not
 - Task states are derived: `cancelled` > `paused` > `waiting_quota` > raw status.
   Never invent progress percentages.
 
+## Multi-user + memory (Phase 5.1)
+
+- Every query on conversations/memories/tasks/preferences MUST filter by
+  `owner_id`. Use `auth.require_user(request)` and pass `str(user["id"])`.
+- Admin-only actions use `auth.require_admin`. Never derive role from the UI.
+- `auth.ensure_admin()` runs at startup: creates the first admin from
+  `HYDRA_ADMIN_PASSWORD`/`admin_hash` and adopts orphan rows. It is idempotent.
+- Memory writes go through `_save_memory`, which rejects short values and
+  anything matching `SECRET_RE` / `SECRET_WORDS_RE`. Do not bypass it.
+- Corrections must supersede, never overwrite: keep the old row with
+  `status='superseded'` and `superseded_by`.
+- Extraction is deterministic on purpose. Do not add automatic LLM extraction
+  without an explicit per-user opt-in and a quota conversation.
+- Retrieval is FTS + category + project + relevance; there are no embeddings yet.
 ## Known quirks
 
 - PowerShell `Set-Content -Encoding utf8` adds a BOM that breaks SQL/Python and

@@ -1,3 +1,23 @@
+## Done — Phase 5.1
+
+- [x] Multi-user accounts (admin/user) with argon2, no public registration
+- [x] Row ownership on conversations, memories, tasks, preferences, usage
+- [x] Legacy Phase 5 data adopted by the first admin without loss
+- [x] Six memory categories + provenance (explicit/inferred), confidence, supersession
+- [x] Deterministic automatic extraction (no inference cost, secret filter)
+- [x] Bounded consolidation with duplicate supersession and audit runs
+- [x] Temporary conversations excluded from memory
+- [x] Per-user daily request cap + per-user usage counter
+- [x] Context-used payload and admin users management UI
+- [x] 26 multi-user checks + 22 assistant + 23 gateway + 20 unit tests passing
+
+## Next
+
+- [ ] Local embeddings: replace the database image with a pgvector-capable one,
+      or run a small ONNX model, then benchmark Polish/English retrieval. This is
+      the single biggest remaining gap and it needs a maintenance window.
+- [ ] LLM-assisted extraction (opt-in per user) once quota headroom is proven.
+- [ ] Scheduled consolidation via n8n once the owner account exists.
 # TASKS
 
 ## Done

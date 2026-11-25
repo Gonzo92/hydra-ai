@@ -181,3 +181,50 @@ ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS cancelled boolean NOT NULL DEFAU
 ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS schedule_at timestamptz;
 ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS tokens_used bigint NOT NULL DEFAULT 0;
 ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS max_attempts integer NOT NULL DEFAULT 8;
+-- Phase 5.1: multi-user + local memory
+CREATE TABLE IF NOT EXISTS users (
+    id uuid PRIMARY KEY,
+    username text NOT NULL UNIQUE,
+    display_name text,
+    password_hash text NOT NULL,
+    role text NOT NULL DEFAULT 'user',
+    enabled boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS owner_id uuid;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS temporary boolean NOT NULL DEFAULT false;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS project text;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS owner_id uuid;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT 'semantic';
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS project text;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS source_conversation uuid;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS source_message bigint;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS confidence numeric NOT NULL DEFAULT 0.8;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'explicit';
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS superseded_by bigint;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS relevance integer NOT NULL DEFAULT 50;
+ALTER TABLE task_queue ADD COLUMN IF NOT EXISTS owner_id uuid;
+ALTER TABLE request_log ADD COLUMN IF NOT EXISTS user_id uuid;
+
+CREATE TABLE IF NOT EXISTS user_preferences (
+    owner_id uuid NOT NULL,
+    key text NOT NULL,
+    value jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (owner_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS memory_runs (
+    id bigserial PRIMARY KEY,
+    kind text NOT NULL,
+    owner_id uuid,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz,
+    detail jsonb
+);
+
+CREATE INDEX IF NOT EXISTS conversations_owner_idx ON conversations (owner_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS memories_owner_idx ON memories (owner_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS memories_category_idx ON memories (owner_id, category, status);
