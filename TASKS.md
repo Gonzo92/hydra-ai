@@ -52,6 +52,8 @@
 - [ ] Upgrade Postgres 16 → 17 before n8n drops compatibility support.
 - [ ] Add a provider that emits `x-ratelimit-*` headers *and* is free (Groq would
       qualify once unblocked) so `quota_snapshot` fills with verified values.
+- [ ] Per-model cooldown: today a 429 on one OpenRouter model cools the whole
+      provider, even though its upstreams are independent.
 - [ ] Research engine + market scanner workflows, with untrusted-content handling.
 - [ ] Optional: join the tailnet for phone/laptop access.
 - [ ] Optional: migrate storage from SD to NVMe.

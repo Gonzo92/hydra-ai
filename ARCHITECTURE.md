@@ -104,6 +104,10 @@ spending real quota. `request_log.synthetic` records which rows are synthetic.
 
 ## Honest limitations
 
+- Cooldown granularity is **per provider**, not per model. A 429 from one
+  OpenRouter upstream model cools the whole provider; the router then falls back
+  to another provider. Per-model cooldown is tracked in `TASKS.md`.
+
 - The host kernel exposes cgroup v2 controllers `cpuset/cpu/io/pids` **without
   `memory`**. Container RAM ceilings are therefore unenforceable; `mem_limit`
   would be silently discarded, so it is not used. `pids` limits, zram swap and
