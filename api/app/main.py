@@ -7,6 +7,8 @@ import uuid
 from contextlib import asynccontextmanager
 
 import httpx
+from datetime import datetime
+
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -14,6 +16,23 @@ from . import assistant, auth, crypto, orchestrator, reporting, system, tasks
 from .config import settings
 from .db import db
 from .registry import registry
+
+
+async def _skills_scheduler() -> None:
+    import asyncio
+    from . import skills
+    await asyncio.sleep(90)
+    last_run = ''
+    while True:
+        try:
+            stamp = datetime.now(skills.WARSAW).strftime('%Y-%m-%dT%H:%M')
+            if stamp != last_run:
+                for owner in skills.due_briefing_users():
+                    skills.briefing_notification(owner)
+                last_run = stamp
+        except Exception:
+            pass
+        await asyncio.sleep(45)
 
 
 def _prune_counters() -> None:
@@ -43,11 +62,13 @@ async def lifespan(app: FastAPI):
     auth.ensure_admin()
     worker = asyncio.create_task(tasks.worker_loop())
     consolidator = asyncio.create_task(assistant.consolidation_loop())
+    skills_loop = asyncio.create_task(_skills_scheduler())
     try:
         yield
     finally:
         worker.cancel()
         consolidator.cancel()
+        skills_loop.cancel()
 
 
 app = FastAPI(title="HYDRA Gateway", version="0.2.0", lifespan=lifespan, docs_url=None, redoc_url=None)

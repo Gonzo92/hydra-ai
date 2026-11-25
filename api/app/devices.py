@@ -7,6 +7,7 @@ users: the administrator role requires the separate password session.
 from __future__ import annotations
 
 import hashlib
+import os
 import secrets
 import uuid
 from datetime import datetime, timezone
@@ -113,16 +114,54 @@ def redeem_pairing_code(code: str) -> dict | None:
     return row
 
 
+_TRUSTED_PROXY = os.getenv("HYDRA_PROXY_TOKEN", "")
+
+
+def client_ip(request: Request) -> str:
+    """Only trust X-Real-IP when the caller proves it came through our nginx."""
+    peer = request.client.host if request.client else ""
+    if _TRUSTED_PROXY and request.headers.get("x-hydra-proxy", "") == _TRUSTED_PROXY:
+        forwarded = (request.headers.get("x-real-ip") or peer).split(",")[0].strip()
+        return forwarded or peer
+    return peer
+
+
 def enrollment_allowed(request: Request) -> bool:
     """Onboarding without a code is limited to private networks (LAN / tailnet)."""
-    import os
     if os.getenv("HYDRA_ONBOARD_LAN", "true").strip().lower() not in {"1", "true", "yes", "on"}:
         return False
-    client = request.client.host if request.client else ""
-    forwarded = request.headers.get("x-real-ip") or client
     try:
         import ipaddress
-        ip = ipaddress.ip_address(forwarded.split(",")[0].strip())
+        ip = ipaddress.ip_address(client_ip(request))
     except Exception:  # noqa: BLE001
         return False
-    return ip.is_private or ip.is_loopback
+    if ip.is_loopback:
+        return True
+    if not ip.is_private:
+        return False
+    # Docker bridge ranges are never a user household network.
+    for net in ("172.16.0.0/12", "10.0.0.0/8"):
+        if ip in ipaddress.ip_network(net) and not ip.is_loopback:
+            # allow only if the proxy header was validated (handled above by client_ip)
+            return _TRUSTED_PROXY != "" and request.headers.get("x-hydra-proxy", "") == _TRUSTED_PROXY
+    return True
+
+
+# ------------------------------------------------------------------ rate limits
+
+_BUCKETS: dict[str, list[float]] = {}
+_LIMITS = {"onboard": (5, 900), "pair": (10, 900)}
+
+
+def rate_limited(bucket: str, identity: str) -> bool:
+    import time
+    limit, window = _LIMITS.get(bucket, (10, 60))
+    now = time.time()
+    key = f"{bucket}:{identity}"
+    hits = [t for t in _BUCKETS.get(key, []) if now - t < window]
+    if len(hits) >= limit:
+        _BUCKETS[key] = hits
+        return True
+    hits.append(now)
+    _BUCKETS[key] = hits
+    return False

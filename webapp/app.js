@@ -1009,3 +1009,153 @@ document.addEventListener("click", async (e) => {
 });
 
 startFlow();
+
+/* ================= Phase 7: skills, railway briefing ================= */
+
+async function renderBriefing() {
+  const host = document.querySelector("#view-home .scroll");
+  if (!host) return;
+  let card = document.getElementById("briefing-card");
+  if (!card) {
+    card = document.createElement("div");
+    card.id = "briefing-card";
+    card.className = "card";
+    card.style.cssText = "max-width:760px;margin:26px auto 0;text-align:left;width:100%";
+    host.appendChild(card);
+  }
+  try {
+    const b = await api("/assistant/api/briefing");
+    const routes = b.routes || [];
+    if (!routes.length) {
+      card.innerHTML = `<h2>Kolej</h2><div class="row-sub">Dodaj trasę w Ustawieniach, aby widzieć najbliższe pociągi.</div>`;
+      return;
+    }
+    card.innerHTML = `<h2>Najbliższe pociągi <span class="row-sub">${new Date().toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}</span></h2>` +
+      routes.map((r) => {
+        const d = r.data || {};
+        if (!d.available) {
+          return `<div class="row-item"><div class="row-main">
+            <div class="row-title">${esc(r.label)}</div>
+            <div class="row-sub">niedostępne: ${esc(d.reason || "unknown")}${d.stale ? " · dane sprzed " + Math.round(d.stale.age_seconds / 60) + " min" : ""}</div>
+          </div><span class="tag bad">brak</span></div>`;
+        }
+        const rows = (d.departures || []).map((x) => {
+          const mins = x.minutes_until;
+          const delay = x.delay_minutes === null || x.delay_minutes === undefined ? "" : (x.delay_minutes > 0 ? `+${x.delay_minutes} min` : "punktualnie");
+          const plat = x.platform ? ` · peron ${esc(x.platform)}` : "";
+          const when = x.expected_departure ? new Date(x.expected_departure).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }) : "—";
+          return `<div class="spread" style="padding:6px 0">
+            <span class="mono">${esc(when)}${x.train ? " · " + esc(x.train) : ""}</span>
+            <span class="row-sub">${esc(delay)}${plat}</span>
+            <span class="mono" style="font-size:18px">${mins === null || mins === undefined ? "—" : mins + "'"}</span>
+          </div>`;
+        }).join("");
+        return `<div class="row-item"><div class="row-main">
+          <div class="row-title">${esc(r.label)}</div>
+          <div class="row-sub">${esc(d.source || "")} · ${esc((d.sources || [{}])[0].status || "")}${d.cache && d.cache.hit ? " · z cache" : ""}</div>
+          ${rows || '<div class="row-sub">Brak nadchodzących połączeń.</div>'}
+        </div></div>`;
+      }).join("");
+  } catch (err) {
+    card.innerHTML = `<h2>Kolej</h2><div class="row-sub">${esc(String(err.message)).slice(0, 160)}</div>`;
+  }
+}
+
+const _origHome = loadHome;
+loadHome = async function () {
+  await _origHome();
+  renderBriefing();
+};
+
+const _origSetView7 = setView;
+setView = function (view) {
+  _origSetView7(view);
+  if (view === "home") renderBriefing();
+};
+
+async function saveRailway() {
+  const from = ($("#rw-from")?.value || "").trim();
+  const to = ($("#rw-to")?.value || "").trim();
+  const walk = Number($("#rw-walk")?.value || 8);
+  if (!from || !to) return toast("Podaj stację początkową i końcową");
+  await api("/assistant/api/skills/railway", {
+    method: "PUT",
+    body: { routes: [{ from, to, label: `${from} → ${to}`, walk_minutes: walk }], walk_minutes: walk, count: 2 },
+  });
+  toast("Trasa zapisana");
+  renderBriefing();
+}
+
+document.addEventListener("click", (e) => {
+  if (e.target.closest("#rw-save")) saveRailway();
+});
+
+const _origSettings7 = loadSettings;
+loadSettings = async function () {
+  await _origSettings7();
+  const host = document.querySelector("#view-settings .center");
+  if (!host || host.querySelector("#rw-block")) return;
+  const cfg = (await api("/assistant/api/skills")).skills.find((s) => s.id === "railway")?.config || {};
+  const r0 = (cfg.routes || [])[0] || {};
+  const div = document.createElement("div");
+  div.id = "rw-block";
+  div.innerHTML = `<div class="section-label">Kolej (PKP PLK)</div>
+    <input id="rw-from" placeholder="Stacja początkowa" value="${esc(r0.from || "")}" />
+    <div style="height:8px"></div>
+    <input id="rw-to" placeholder="Stacja końcowa" value="${esc(r0.to || "")}" />
+    <div style="height:8px"></div>
+    <input id="rw-walk" type="number" min="0" max="60" placeholder="Droga do peronu (min)" value="${Number(cfg.walk_minutes || 8)}" />
+    <div style="height:10px"></div>
+    <button class="pill" id="rw-save">Zapisz trasę</button>
+    <div class="row-sub" id="rw-status" style="margin-top:8px"></div>`;
+  host.appendChild(div);
+  const st = document.getElementById("rw-status");
+  if (st) st.textContent = "Dane na żywo wymagają klucza API PKP PLK (Panel administratora).";
+};
+
+/* ================= Phase 7.1: admin data integrations + auto refresh ================= */
+
+const _origSettings71 = loadSettings;
+loadSettings = async function () {
+  await _origSettings71();
+  const b = state.bootstrap;
+  const host = document.querySelector("#view-settings .center");
+  if (!host || host.querySelector("#integr-block") || !b || b.user.role !== "admin") return;
+  const div = document.createElement("div");
+  div.id = "integr-block";
+  div.innerHTML = `<div class="section-label">Integracje danych (administrator)</div>
+    <div class="row-sub" style="margin-bottom:8px">PKP PLK Open Data — klucz jest szyfrowany i nigdy nie trafia do modeli ani do logów.</div>
+    <input id="plk-key" type="password" placeholder="X-API-Key (Basic)" autocomplete="off" />
+    <div style="height:10px"></div>
+    <button class="pill" id="plk-save">Zapisz klucz</button>
+    <div class="row-sub" id="plk-status" style="margin-top:8px"></div>`;
+  host.appendChild(div);
+  const st = document.getElementById("plk-status");
+  const s = (await api("/assistant/api/skills")).skills.find((x) => x.id === "railway");
+  if (st) st.textContent = s.credentials.railway ? "klucz zapisany" : "klucz nieustawiony — dane na żywo wyłączone";
+};
+
+document.addEventListener("click", async (e) => {
+  if (!e.target.closest("#plk-save")) return;
+  const input = $("#plk-key");
+  const key = (input?.value || "").trim();
+  if (key.length < 8) return toast("Wklej klucz API");
+  try {
+    await api("/assistant/api/skills/railway/credentials", { method: "PUT", body: { api_key: key } });
+    input.value = "";
+    const st = $("#plk-status");
+    if (st) st.textContent = "klucz zapisany";
+    toast("Klucz PKP PLK zapisany");
+  } catch (err) { toast(String(err.message)); }
+});
+
+/* deterministic countdown refresh: local clock only, no API call */
+setInterval(() => {
+  const card = document.getElementById("briefing-card");
+  if (!card) return;
+  card.querySelectorAll("[data-dep-ts]").forEach((el) => {
+    const ts = el.getAttribute("data-dep-ts");
+    const mins = Math.floor((new Date(ts) - new Date()) / 60000);
+    el.textContent = isNaN(mins) ? "—" : (mins >= 0 ? `${mins}'` : "odjechał");
+  });
+}, 30000);

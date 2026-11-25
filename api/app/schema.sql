@@ -279,3 +279,23 @@ CREATE TABLE IF NOT EXISTS pairing_codes (
     expires_at timestamptz NOT NULL,
     used_at timestamptz
 );
+-- Phase 7: personal skills
+CREATE TABLE IF NOT EXISTS skill_configs (
+    owner_id uuid NOT NULL,
+    skill text NOT NULL,
+    config jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (owner_id, skill)
+);
+CREATE TABLE IF NOT EXISTS skill_cache (
+    skill text NOT NULL,
+    key text NOT NULL,
+    payload jsonb NOT NULL,
+    fetched_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (skill, key)
+);
+CREATE TABLE IF NOT EXISTS skill_secrets (
+    name text PRIMARY KEY,
+    ciphertext text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
