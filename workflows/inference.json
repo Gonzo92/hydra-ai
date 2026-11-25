@@ -1,0 +1,74 @@
+{
+  "name": "HYDRA inference (reusable, read-only key)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "d4e5f6a7-4001-4000-8000-000000000001",
+      "name": "Manual trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "p1", "name": "alias", "value": "hydra-auto", "type": "string" },
+            { "id": "p2", "name": "prompt", "value": "Summarise in one sentence: HYDRA is a zero-cost AI gateway.", "type": "string" },
+            { "id": "p3", "name": "priority", "value": "background", "type": "string" },
+            { "id": "p4", "name": "max_tokens", "value": 256, "type": "number" },
+            { "id": "p5", "name": "timeout_ms", "value": 120000, "type": "number" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d4e5f6a7-4002-4000-8000-000000000002",
+      "name": "Request parameters",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://api:8000/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.HYDRA_API_KEY }}" },
+            { "name": "X-HYDRA-Priority", "value": "={{ $json.priority }}" },
+            { "name": "X-HYDRA-Client", "value": "n8n-inference" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $json.alias, messages: [{ role: 'user', content: $json.prompt }], max_tokens: $json.max_tokens }) }}",
+        "options": { "timeout": 120000, "response": { "response": { "fullResponse": true } } }
+      },
+      "id": "d4e5f6a7-4003-4000-8000-000000000003",
+      "name": "POST /v1/chat/completions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Structured result with usage metadata. Retries and task IDs belong to HYDRA.\nconst r = $input.first().json;\nconst body = r.body || r;\nconst h = body.hydra || {};\nreturn [{ json: {\n  ok: (r.statusCode || 200) === 200,\n  alias: h.alias || null,\n  provider: h.provider || null,\n  model: h.model || null,\n  zero_cost: h.zero_cost === true,\n  priority: h.priority || null,\n  latency_ms: h.latency_ms || null,\n  tokens_source: h.tokens_source || null,\n  usage: body.usage || null,\n  content: ((body.choices || [{}])[0].message || {}).content || null,\n  error: (r.statusCode && r.statusCode !== 200) ? (body || null) : null,\n  generated_at: new Date().toISOString(),\n} }];"
+      },
+      "id": "d4e5f6a7-4004-4000-8000-000000000004",
+      "name": "Structured response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 300]
+    }
+  ],
+  "connections": {
+    "Manual trigger": { "main": [[{ "node": "Request parameters", "type": "main", "index": 0 }]] },
+    "Request parameters": { "main": [[{ "node": "POST /v1/chat/completions", "type": "main", "index": 0 }]] },
+    "POST /v1/chat/completions": { "main": [[{ "node": "Structured response", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false }
+}

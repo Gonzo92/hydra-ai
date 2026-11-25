@@ -174,6 +174,70 @@ excluded, never guessed. Models inside one provider are never summed.
   paid-provider blocking (groq/mistral/cohere → 503), real inference, TLS,
   mobile breakpoint, dashboard quota consumption and inactive n8n workflows.
 
+## Phase 4 — maximum free capacity & account-aware routing (2026-11-25)
+
+### Provider verification
+
+| Provider | Auth | Account evidence | Verdict |
+| --- | --- | --- | --- |
+| groq | 200, 11 models | console: Personal / Default / Free / $0, per-model limits | **activated**, 9 models |
+| gemini | 200, 65 models | console: Free tier, billing not set up | **activated**, 3 models |
+| openrouter | 200, 434 models (11 `:free`) | catalog price `0/0` + live `cost: 0` | **activated**, 4 models |
+| pollinations | no key needed | anonymous tier, 45 s observed | **active**, 1 RPM limiter |
+| cloudflare | **401 / 403** (error 10000 / 9109) | account id set, `/ai/usage` 404 | **blocked** |
+| mistral | 200, 51 models | free API withdrawn | blocked |
+| cohere | 200, 37 models | trial/evaluation only | blocked |
+
+### Live smoke tests through the gateway (all HTTP 200, zero_cost true)
+
+| Model | Tokens | Notes |
+| --- | --- | --- |
+| groq/openai/gpt-oss-120b | 111 | headers captured |
+| groq/openai/gpt-oss-20b | 113 | headers captured |
+| groq/qwen/qwen3.8-27b | 17 | fastest (154 ms direct) |
+| groq/allam-2-7b | 13 | high-RPD budget model |
+| groq/openai/gpt-oss-safeguard-20b | — | exact id only; 413 at first (default `max_tokens` vs 2000 TPM), passes with `max_tokens: 8` |
+| gemini/gemini-3.5-flash-lite | 5 | new primary volume route |
+| openrouter/*:free ×2, pollinations | — | regressions re-verified |
+
+### Quota engine evidence
+
+- `quota_snapshot` now holds **provider-reported** values from Groq headers:
+  `requests_limit 7000 / remaining 6999`, `tokens_limit 6000 / remaining 5926`,
+  reset timestamp present.
+- `usage_counter` rows show per-model minute and day windows with request and
+  token counts; reservations roll back on failure and settle to actual usage.
+- A **413 on one Groq model no longer cools the provider** — verified by the
+  safety-model retry succeeding while other Groq models kept serving.
+
+### Capacity
+
+```
+theoretical_daily_requests  = 10540   (user_verified_console per-model sum)
+verified_model_tpd_sum      = 1100000
+independence_verified       = false
+aggregate_daily_requests    = null     (never invented)
+stt_audio_seconds_per_day   = 57600
+neurons                     = null     (cloudflare blocked)
+```
+
+### Automated suites
+
+- Unit: **20 passed** (`pytest`), including account-aware policy, expiry
+  fail-closed, safety-model alias exclusion and capacity-honesty assertions.
+- Live acceptance `scripts/acceptance.sh`: **pass=23 fail=0 skip=0**.
+
+### Incidents fixed in Phase 4
+
+1. `usage_counter.window` hit the PostgreSQL reserved word; column renamed to
+   `window_kind`, including the `ON CONFLICT` target.
+2. Model-scoped HTTP errors were cooling the whole provider. Failure
+   classification now scopes 400/404/413/422/5xx/timeout to the model and only
+   401/402/403/429 to the provider.
+3. The safety-model acceptance check failed because the request omitted
+   `max_tokens` (Groq defaults exceed the model's 2000 TPM). Fixed the check;
+   the gateway behaviour was correct.
+
 ## Not claimed
 
 - Memory limits are not enforced: the kernel exposes cgroup v2 controllers

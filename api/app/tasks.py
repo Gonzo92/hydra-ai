@@ -90,9 +90,11 @@ def _requeue(task: dict, message: str) -> None:
 
 async def process(task: dict) -> None:
     payload = task["payload"] if isinstance(task["payload"], dict) else json.loads(task["payload"])
+    payload = dict(payload)
+    priority = payload.pop("_priority", "normal")
     alias = task["alias"] or "auto"
     try:
-        result = await orchestrator.complete(payload, alias, task.get("client") or "queue", str(task["id"]))
+        result = await orchestrator.complete(payload, alias, task.get("client") or "queue", str(task["id"]), priority=priority)
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, dict) else {"error": str(exc.detail)}
         message = json.dumps(detail)[:800]

@@ -8,7 +8,8 @@ Two hard rules:
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import os
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
 from .db import db
@@ -197,3 +198,193 @@ def provider_quota(provider_id: str) -> dict[str, Any]:
         "locally_estimated": local,
         "note": "No traffic observed yet and no provider-reported quota available.",
     }
+
+# =========================================================================
+# Phase 4: per-model quota engine with atomic reservations
+# =========================================================================
+
+COUNTER_WINDOWS = ("minute", "day", "month")
+_RESERVE_PCT = int(os.getenv("HYDRA_RESERVE_PCT", "20"))
+
+
+class QuotaExceeded(Exception):
+    def __init__(self, scope: str, key: str, window: str, reason: str) -> None:
+        super().__init__(f"{scope}:{key}:{window}:{reason}")
+        self.scope = scope
+        self.key = key
+        self.window = window
+        self.reason = reason
+
+
+def window_start(kind: str, now: datetime | None = None) -> datetime:
+    now = now or datetime.now(timezone.utc)
+    if kind == "minute":
+        return now.replace(second=0, microsecond=0)
+    if kind == "day":
+        return now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if kind == "month":
+        return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    raise ValueError(f"unknown window {kind}")
+
+
+def window_reset(kind: str, now: datetime | None = None) -> datetime:
+    start = window_start(kind, now)
+    if kind == "minute":
+        return start + timedelta(minutes=1)
+    if kind == "day":
+        return start + timedelta(days=1)
+    return (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+
+
+def _plans(provider, model, tokens_estimate: int) -> list[dict]:
+    """Build the counter set a request must satisfy. Never invents limits."""
+    plans: list[dict] = []
+    mid = f"{provider.id}/{model.id}"
+    lim = model.limits or {}
+
+    if lim.get("rpm"):
+        plans.append({"scope": "model", "key": mid, "window": "minute", "limit_requests": lim["rpm"]})
+    if lim.get("rpd"):
+        plans.append({"scope": "model", "key": mid, "window": "day", "limit_requests": lim["rpd"]})
+    if lim.get("tpm"):
+        plans.append({"scope": "model", "key": mid, "window": "minute", "limit_tokens": lim["tpm"]})
+    if lim.get("tpd"):
+        plans.append({"scope": "model", "key": mid, "window": "day", "limit_tokens": lim["tpd"]})
+
+    shared = model.shared_group or (provider.limits or {}).get("shared_group")
+    if shared:
+        s = (provider.limits or {}).get("shared_limits") or {}
+        if s.get("rpm"):
+            plans.append({"scope": "group", "key": shared, "window": "minute", "limit_requests": s["rpm"]})
+        if s.get("rpd"):
+            plans.append({"scope": "group", "key": shared, "window": "day", "limit_requests": s["rpd"]})
+
+    plim = provider.limits or {}
+    if plim.get("rpm"):
+        plans.append({"scope": "provider", "key": provider.id, "window": "minute", "limit_requests": plim["rpm"]})
+    if plim.get("rpd"):
+        plans.append({"scope": "provider", "key": provider.id, "window": "day", "limit_requests": plim["rpd"]})
+
+    for plan in plans:
+        plan["tokens"] = tokens_estimate if "limit_tokens" in plan else 0
+    return plans
+
+
+def _current(c, plan: dict, start: datetime) -> dict:
+    c.execute(
+        "INSERT INTO usage_counter (scope, key, window_kind, window_start) VALUES (%s,%s,%s,%s) "
+        "ON CONFLICT (scope, key, window_kind, window_start) DO NOTHING",
+        (plan["scope"], plan["key"], plan["window"], start),
+    )
+    return c.execute(
+        "SELECT requests, tokens FROM usage_counter WHERE scope=%s AND key=%s AND window_kind=%s "
+        "AND window_start=%s FOR UPDATE",
+        (plan["scope"], plan["key"], plan["window"], start),
+    ).fetchone()
+
+
+def reserve(provider, model, tokens_estimate: int, priority: str = "normal") -> list[dict]:
+    """Atomically reserve a request against every applicable counter.
+
+    Raises QuotaExceeded before dispatch; callers must release on failure.
+    """
+    plans = _plans(provider, model, tokens_estimate)
+    if not plans:
+        return []
+    background = priority == "background"
+    with db.conn() as conn:
+        with conn.transaction():
+            for plan in plans:
+                start = window_start(plan["window"])
+                row = _current(conn, plan, start)
+                used_r = int(row["requests"])
+                used_t = int(row["tokens"])
+                limit_r = plan.get("limit_requests")
+                limit_t = plan.get("limit_tokens")
+                if limit_r:
+                    ceiling = limit_r
+                    if background and _RESERVE_PCT > 0:
+                        ceiling = max(1, int(limit_r * (1 - _RESERVE_PCT / 100)))
+                    if used_r + 1 > ceiling:
+                        raise QuotaExceeded(plan["scope"], plan["key"], plan["window"],
+                                            "background_reserve" if background else "requests_exhausted")
+                if limit_t and used_t + tokens_estimate > limit_t:
+                    raise QuotaExceeded(plan["scope"], plan["key"], plan["window"], "tokens_exhausted")
+                conn.execute(
+                    "UPDATE usage_counter SET requests = requests + 1, tokens = tokens + %s, "
+                    "updated_at = now() WHERE scope=%s AND key=%s AND window_kind=%s AND window_start=%s",
+                    (plan["tokens"], plan["scope"], plan["key"], plan["window"], start),
+                )
+    return plans
+
+
+def release(plans: list[dict]) -> None:
+    if not plans:
+        return
+    with db.conn() as conn:
+        with conn.transaction():
+            for plan in plans:
+                conn.execute(
+                    "UPDATE usage_counter SET requests = greatest(0, requests - 1), "
+                    "tokens = greatest(0, tokens - %s), updated_at = now() "
+                    "WHERE scope=%s AND key=%s AND window_kind=%s AND window_start=%s",
+                    (plan["tokens"], plan["scope"], plan["key"], plan["window"], window_start(plan["window"])),
+                )
+
+
+def settle(plans: list[dict], estimated_tokens: int, actual_tokens: int) -> None:
+    """Adjust token counters from the estimate to the real usage."""
+    delta = int(actual_tokens) - int(estimated_tokens)
+    if not plans or delta == 0:
+        return
+    with db.conn() as conn:
+        with conn.transaction():
+            for plan in plans:
+                if not plan["tokens"]:
+                    continue
+                conn.execute(
+                    "UPDATE usage_counter SET tokens = greatest(0, tokens + %s), updated_at = now() "
+                    "WHERE scope=%s AND key=%s AND window_kind=%s AND window_start=%s",
+                    (delta, plan["scope"], plan["key"], plan["window"], window_start(plan["window"])),
+                )
+
+
+def usage_for(provider_id: str, model_id: str) -> dict:
+    """Current consumption plus the closest known ceiling, from counters only."""
+    mid = f"{provider_id}/{model_id}"
+    rows = db.fetch_all(
+        "SELECT scope, window_kind, requests, tokens, window_start FROM usage_counter "
+        "WHERE key = %s OR key = %s", (mid, provider_id),
+    )
+    out = {"model": mid, "counters": [], "reset_at": {}, "used": {}, "limits": {}}
+    for r in rows:
+        entry = {
+            "scope": r["scope"],
+            "window": r["window_kind"],
+            "requests": int(r["requests"]),
+            "tokens": int(r["tokens"]),
+            "window_start": r["window_start"].isoformat(),
+        }
+        out["counters"].append(entry)
+        if r["scope"] == "model":
+            out["used"][r["window_kind"]] = {"requests": int(r["requests"]), "tokens": int(r["tokens"])}
+            out["reset_at"][r["window_kind"]] = window_reset(r["window_kind"], r["window_start"]).isoformat()
+    return out
+
+
+def counter_utilisation(provider, model) -> dict:
+    """How close this model is to its limits; used for routing and display."""
+    plans = _plans(provider, model, 0)
+    if not plans:
+        return {"known": False, "min_ratio": None}
+    worst = None
+    with db.conn() as conn:
+        for plan in plans:
+            row = _current(conn, plan, window_start(plan["window"]))
+            if plan.get("limit_requests"):
+                ratio = int(row["requests"]) / plan["limit_requests"]
+                worst = ratio if worst is None else max(worst, ratio)
+            if plan.get("limit_tokens"):
+                ratio = int(row["tokens"]) / plan["limit_tokens"]
+                worst = ratio if worst is None else max(worst, ratio)
+    return {"known": True, "min_ratio": worst, "headroom": None if worst is None else max(0.0, 1 - worst)}

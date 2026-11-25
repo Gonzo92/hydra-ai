@@ -123,7 +123,7 @@ def _provider(**kw) -> Provider:
 
 
 def _model(**kw) -> ModelEntry:
-    base = dict(id="m", name="M", pricing_input_per_1m=0.0, pricing_output_per_1m=0.0)
+    base = dict(id="m", name="M", pricing_input_per_1m=0.0, pricing_output_per_1m=0.0, capabilities=["auto"])
     base.update(kw)
     return ModelEntry(**base)
 
@@ -165,47 +165,90 @@ def test_extra_env_required():
     provider = _provider(api_key_env="NOPE_NOT_SET", extra_env_required=["ALSO_NOT_SET"])
     assert reg.key_available(provider, db_key="db-key") is False
 
-# ------------------------------------------------------------------ capacity
-
-from datetime import datetime, timedelta, timezone as tz  # noqa: E402
-
-from app.reporting import _capacity  # noqa: E402
+# ------------------------------------------------------------------ account-aware cost
 
 
-class _P:
-    def __init__(self, limits):
-        self.limits = limits
+from app.registry import AccountPlan  # noqa: E402
+from app.reporting import _capacity_summary  # noqa: E402
 
 
-def test_capacity_from_provider_headers():
-    now = datetime(2026, 11, 25, 12, 0, tzinfo=tz.utc)
-    snap = {
-        "requests_limit": 1000,
-        "requests_reset_at": now + timedelta(seconds=60),
-        "captured_at": now,
-    }
-    cap = _capacity(_P({}), snap)
-    assert cap["source"] == "provider-headers"
-    assert cap["confidence"] == "verified"
-    assert cap["window_seconds"] == 60
-    assert cap["daily_estimate"] == 1440000
+def _acct(**kw) -> AccountPlan:
+    base = dict(plan="free", price_usd=0, organization="Personal", project="Default",
+                billing_enabled=False, overage="blocked", evidence="user_verified_console",
+                verified_at="2026-11-25", expires_at="2026-12-25")
+    base.update(kw)
+    return AccountPlan(**base)
 
 
-def test_capacity_derived_and_unknown():
-    derived = _capacity(_P({"daily_requests_estimate": 1920, "estimate_basis": "86400/45"}), None)
-    assert derived["source"] == "derived"
-    assert derived["confidence"] == "estimated"
-    assert derived["daily_estimate"] == 1920
-    assert derived["monthly_estimate"] == 57600
-
-    unknown = _capacity(_P({}), None)
-    assert unknown["source"] == "unknown"
-    assert unknown["daily_estimate"] is None
-    assert unknown["monthly_estimate"] is None
+def test_free_account_permits_nonzero_catalog_price():
+    """Catalog price is preserved, but a provably free account makes cost zero."""
+    reg = Registry()
+    provider = _provider(account=_acct())
+    model = _model(pricing_input_per_1m=0.15, pricing_output_per_1m=0.6)
+    ok, reason = reg.eligibility(provider, model)
+    assert ok is True and reason == "ok"
+    assert model.pricing_input_per_1m == 0.15  # never overwritten
+    assert reg.effective_cost(provider, model) == (True, "account_free_no_billing")
 
 
-def test_capacity_never_uses_partial_snapshot():
-    """A limit without a reset timestamp cannot yield an estimate."""
-    now = datetime(2026, 11, 25, 12, 0, tzinfo=tz.utc)
-    cap = _capacity(_P({}), {"requests_limit": 100, "requests_reset_at": None, "captured_at": now})
-    assert cap["daily_estimate"] is None
+def test_billing_unknown_fails_closed():
+    reg = Registry()
+    provider = _provider(account=_acct(billing_enabled=None))
+    ok, reason = reg.eligibility(provider, _model(pricing_input_per_1m=1.0))
+    assert ok is False and reason == "billing_state_unknown_or_enabled"
+
+
+def test_billing_enabled_fails_closed():
+    reg = Registry()
+    provider = _provider(account=_acct(billing_enabled=True))
+    ok, reason = reg.eligibility(provider, _model(pricing_input_per_1m=1.0))
+    assert ok is False
+
+
+def test_paid_plan_fails_closed():
+    reg = Registry()
+    provider = _provider(account=_acct(plan="paid"))
+    ok, reason = reg.eligibility(provider, _model(pricing_input_per_1m=0.0, pricing_output_per_1m=0.0))
+    assert ok is True  # catalog zero still routes regardless of plan
+    ok, reason = reg.eligibility(provider, _model(pricing_input_per_1m=1.0, pricing_output_per_1m=1.0))
+    assert ok is False and reason == "account_plan_paid"
+
+
+def test_account_verification_expiry():
+    reg = Registry()
+    provider = _provider(account=_acct(expires_at="2020-01-01"))
+    ok, reason = reg.eligibility(provider, _model(pricing_input_per_1m=1.0))
+    assert ok is False and reason == "account_verification_expired"
+
+
+def test_no_account_blocks_nonzero_catalog():
+    reg = Registry()
+    ok, reason = reg.eligibility(_provider(), _model(pricing_input_per_1m=0.5, pricing_output_per_1m=0.5))
+    assert ok is False and reason == "pricing_unknown"
+
+
+def test_safety_models_not_routable_on_auto():
+    reg = Registry()
+    model = _model(capabilities=["safety"])
+    ok, reason = reg.eligibility(_provider(), model, alias="auto")
+    assert ok is False and reason == "capability_auto_missing"
+    ok, _ = reg.eligibility(_provider(), model, alias="auto", exact=True)
+    assert ok is True
+
+
+def test_capacity_summary_never_claims_independence():
+    providers = [{
+        "id": "groq",
+        "routable": True,
+        "account": {"evidence": "user_verified_console"},
+        "quota": {"source": "estimated"},
+        "models": [
+            {"routable": True, "capabilities": ["auto"], "limits": {"rpd": 1000, "tpd": 200000}, "limits_source": "user_verified_console"},
+            {"routable": True, "capabilities": ["auto"], "limits": {"rpd": 1000, "tpd": 200000}, "limits_source": "user_verified_console"},
+        ],
+    }]
+    cap = _capacity_summary(providers)
+    assert cap["verified_model_rpd_sum"] == 2000
+    assert cap["independence_verified"] is False
+    assert cap["aggregate_daily_requests"] is None
+    assert cap["theoretical_daily_requests"] == 2000

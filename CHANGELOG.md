@@ -1,5 +1,47 @@
 # CHANGELOG
 
+## 2026-11-25 — Phase 4: maximum free capacity & account-aware routing
+
+- Rewrote the cost policy to be **account-aware**: a non-zero catalog price no
+  longer blocks a provably free account, and a "Free" label alone never permits
+  chargeable inference. Unknown plan/billing/overage fails closed. Catalog prices
+  are preserved, never rewritten.
+- Activated **Groq** on the operator-verified Free plan: 4 general models, 2
+  Whisper STT models and 3 safety classifiers, each with console-verified
+  RPM/RPD/TPM/TPD. All four general models smoke-tested through the gateway.
+- Expanded **Gemini** to `gemini-3.5-flash-lite` (500 RPD primary),
+  `gemini-2.5-flash-lite` and `gemini-3.8-flash` (scarce, reserved).
+- Confirmed **Cloudflare stays blocked**: the stored token is rejected (401/403)
+  for the account and Workers AI endpoints, `/ai/usage` returns 404, and overage
+  is billable — zero-cost operation cannot be enforced.
+- Kept **Mistral** and **Cohere** blocked despite working keys (no free API /
+  trial-only), and did not activate Cerebras or LLM7.
+- New quota engine: per-model/per-provider/per-group counters, atomic
+  reservations with rollback and token settlement, minute/day/month windows,
+  background interactive reserve (`HYDRA_RESERVE_PCT`), model-level cooldown and
+  provider cooldown only for provider-wide signals (401/402/403/429).
+- Capability-aware routing: capabilities now include json, tools, stt and safety;
+  safety/STT are excluded from alias routing but reachable by exact id.
+- Workload priorities via `X-HYDRA-Priority` (background/normal/high/interactive);
+  background requests are throttled by a configurable reserve.
+- Capacity reporting separated into user-verified per-model sums, theoretical
+  aggregate, unknown, STT seconds and neurons — the verified aggregate stays
+  `null` because quota independence was intentionally not exhausted and proven.
+- Dashboard: per-model quota matrix (RPM/RPD/TPM/TPD, remaining, reset, limits
+  provenance) and a dedicated AMOLED **mobile control panel** with auto-refresh.
+- n8n: two new inactive workflows (reusable inference, research pipeline with
+  deterministic dedupe) alongside the existing three read-only monitors.
+- Tests: 20 unit tests (account-aware policy, capacity honesty, quota math) and a
+  23-check live acceptance suite (0 fail, 0 skip).
+
+### Fixed in Phase 4
+
+- Model-scoped failures (413/400/404/5xx) no longer put the whole provider into
+  cooldown — only 401/402/403/429 do.
+- `usage_counter.window` hit the PostgreSQL reserved word again; renamed to
+  `window_kind` and the `ON CONFLICT` target was fixed as well.
+- Added pruning of minute/day counter rows so the table cannot grow unbounded.
+
 ## 2026-11-25 — Phase 3: live provider activation
 
 - Probed all six configured credentials without printing them. Authentication

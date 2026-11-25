@@ -14,6 +14,7 @@ repository can route to a paid model, a trial credit, or an unknown price.
 | --- | --- |
 | Dashboard | http://192.168.68.68:8080 |
 | Dashboard (TLS, self-signed) | https://192.168.68.68:8443 |
+| Mobile control panel (AMOLED) | https://192.168.68.68:8443/#mobile |
 | AI gateway (OpenAI-compatible) | http://192.168.68.68:8080/v1 |
 | Read-only usage API (automation) | http://192.168.68.68:8080/v1/usage |
 | Health | http://192.168.68.68:8080/health |
@@ -62,14 +63,24 @@ Aliases: `hydra-auto`, `hydra-code`, `hydra-reasoning`, `hydra-fast`,
 
 ## Active free providers
 
-| Provider | Models | Notes |
+| Provider | Models | Account |
 | --- | --- | --- |
-| OpenRouter | 4 `:free` models | `usage.cost = 0` verified live; 1M and 256K context |
-| Gemini | `gemini-2.5-flash-lite` | 1,048,576 context, free tier |
-| Pollinations | gpt-oss-20b | no key, 1 request / 45 s |
+| Groq | 4 general + 2 Whisper + 3 safety | Free plan, billing off, console-verified |
+| Gemini | 3.5-flash-lite, 2.5-flash-lite, 3.8-flash | Free tier, console-verified |
+| OpenRouter | 4 `:free` models | catalog price 0 + live `cost: 0` |
+| Pollinations | gpt-oss-20b | anonymous, 1 request / 45 s (1 RPM limiter) |
 
-Groq, Cloudflare, Mistral and Cohere are configured but **not routable** — see
-[PROVIDERS.md](PROVIDERS.md) for the evidence behind each decision.
+Cloudflare (token rejected), Mistral (no free API), Cohere (trial only),
+Cerebras and LLM7 stay blocked — see [PROVIDERS.md](PROVIDERS.md).
+
+Cost policy is **account-aware**: a non-zero catalog price does not block a
+provably free account, and a "Free" label alone never permits chargeable
+inference. Unknown plan, billing or overage fails closed. Catalog prices are
+never rewritten.
+
+Theoretical capacity (console per-model sums, independence unverified):
+**10,540 req/day · 1,100,000 tokens/day · 57,600 audio-seconds/day**.
+The verified aggregate is intentionally `null`.
 
 The local `mock` provider is `synthetic`: it never appears in alias routing,
 `/v1/usage` or real statistics unless `HYDRA_SYNTHETIC_ROUTING=true`.

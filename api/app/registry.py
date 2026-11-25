@@ -16,7 +16,71 @@ STATUSES = {
     "PAID_BLOCKED",
 }
 
-CAPABILITIES = {"auto", "code", "reasoning", "fast", "long-context", "vision"}
+CAPABILITIES = {
+    "auto",
+    "code",
+    "reasoning",
+    "fast",
+    "long-context",
+    "vision",
+    "json",
+    "tools",
+    "stt",
+    "safety",
+}
+
+PROVENANCE = {
+    "provider_reported",
+    "user_verified_console",
+    "official_documentation",
+    "locally_estimated",
+    "theoretical",
+    "unknown",
+}
+
+PLANS = {"free", "paid", "trial", "unknown"}
+OVERAGE = {"blocked", "billed", "unknown"}
+
+
+@dataclass
+class AccountPlan:
+    """What the account is allowed to do, separate from catalog prices."""
+    plan: str = "unknown"
+    price_usd: float | None = None
+    organization: str | None = None
+    project: str | None = None
+    billing_enabled: bool | None = None
+    overage: str = "unknown"
+    evidence: str = "unknown"
+    verified_at: str | None = None
+    expires_at: str | None = None
+    notes: str = ""
+
+    def problem(self, now: datetime | None = None) -> str | None:
+        """Fail-closed validation. Returns None when the account is provably free."""
+        now = now or datetime.now(timezone.utc)
+        if self.plan != "free":
+            return f"account_plan_{self.plan}"
+        if self.billing_enabled is not False:
+            return "billing_state_unknown_or_enabled"
+        if self.overage != "blocked":
+            return f"overage_{self.overage}"
+        if self.evidence not in PROVENANCE:
+            return "account_evidence_invalid"
+        if self.evidence == "unknown":
+            return "account_evidence_unknown"
+        if not self.verified_at:
+            return "account_not_verified"
+        if self.expires_at:
+            try:
+                expiry = datetime.fromisoformat(self.expires_at.replace("Z", "+00:00"))
+                if expiry.tzinfo is None:
+                    expiry = expiry.replace(tzinfo=timezone.utc)
+                if expiry < now:
+                    return "account_verification_expired"
+            except ValueError:
+                return "account_expiry_unparseable"
+        return None
 
 
 @dataclass
@@ -31,6 +95,10 @@ class ModelEntry:
     pricing_input_per_1m: float | None = None
     pricing_output_per_1m: float | None = None
     notes: str = ""
+    limits: dict[str, int] = field(default_factory=dict)
+    limits_source: str = "unknown"
+    shared_group: str | None = None
+    quality: int | None = None
 
     @property
     def pricing_known_zero(self) -> bool:
@@ -62,6 +130,9 @@ class Provider:
     synthetic: bool = False
     zero_cost_model_suffix: str | None = None
     extra_env_required: list[str] = field(default_factory=list)
+    account: AccountPlan | None = None
+    quota_relationship: str = "unknown"
+    effective_cost: str = "unknown"  # zero | unknown | nonzero
 
     @property
     def needs_key(self) -> bool:
@@ -82,6 +153,23 @@ class Candidate:
         return self.model.id
 
 
+def _account(raw: Mapping[str, Any] | None) -> AccountPlan | None:
+    if not raw:
+        return None
+    return AccountPlan(
+        plan=raw.get("plan", "unknown"),
+        price_usd=raw.get("price_usd"),
+        organization=raw.get("organization"),
+        project=raw.get("project"),
+        billing_enabled=raw.get("billing_enabled"),
+        overage=raw.get("overage", "unknown"),
+        evidence=raw.get("evidence", "unknown"),
+        verified_at=raw.get("verified_at"),
+        expires_at=raw.get("expires_at"),
+        notes=raw.get("notes", ""),
+    )
+
+
 def _load(path) -> list[Provider]:
     import yaml
 
@@ -90,21 +178,27 @@ def _load(path) -> list[Provider]:
     for p in raw.get("providers", []):
         if p.get("status") not in STATUSES:
             raise ValueError(f"invalid status for provider {p.get('id')}: {p.get('status')}")
-        models = [
-            ModelEntry(
-                id=m["id"],
-                name=m.get("name", m["id"]),
-                capabilities=list(m.get("capabilities", [])),
-                context=m.get("context"),
-                tools=bool(m.get("tools", False)),
-                stream=bool(m.get("stream", True)),
-                vision=bool(m.get("vision", False)),
-                pricing_input_per_1m=m.get("pricing_input_per_1m"),
-                pricing_output_per_1m=m.get("pricing_output_per_1m"),
-                notes=m.get("notes", ""),
+        models = []
+        for m in p.get("models", []):
+            limits = {k: int(v) for k, v in (m.get("limits") or {}).items() if v is not None}
+            models.append(
+                ModelEntry(
+                    id=m["id"],
+                    name=m.get("name", m["id"]),
+                    capabilities=list(m.get("capabilities", [])),
+                    context=m.get("context"),
+                    tools=bool(m.get("tools", False)),
+                    stream=bool(m.get("stream", True)),
+                    vision=bool(m.get("vision", False)),
+                    pricing_input_per_1m=m.get("pricing_input_per_1m"),
+                    pricing_output_per_1m=m.get("pricing_output_per_1m"),
+                    notes=m.get("notes", ""),
+                    limits=limits,
+                    limits_source=m.get("limits_source", "unknown"),
+                    shared_group=m.get("shared_group"),
+                    quality=m.get("quality"),
+                )
             )
-            for m in p.get("models", [])
-        ]
         out.append(
             Provider(
                 id=p["id"],
@@ -125,6 +219,9 @@ def _load(path) -> list[Provider]:
                 synthetic=bool(p.get("synthetic", False)),
                 zero_cost_model_suffix=p.get("zero_cost_model_suffix"),
                 extra_env_required=list(p.get("extra_env_required", []) or []),
+                account=_account(p.get("account")),
+                quota_relationship=p.get("quota_relationship", "unknown"),
+                effective_cost=p.get("effective_cost", "unknown"),
             )
         )
     return out
@@ -154,6 +251,21 @@ class Registry:
             return True
         return False
 
+    def effective_cost(self, provider: Provider, model: ModelEntry) -> tuple[bool, str]:
+        """Account-aware cost verdict. Catalog price is never rewritten."""
+        if model.pricing_known_zero:
+            return True, "catalog_zero"
+        account = provider.account
+        if account is None:
+            return False, "pricing_unknown"
+        problem = account.problem()
+        if problem:
+            return False, problem
+        # Free plan, billing off, overage blocked: the provider cannot charge.
+        if account.plan == "free" and account.billing_enabled is False and account.overage == "blocked":
+            return True, "account_free_no_billing"
+        return False, "pricing_unknown"
+
     def eligibility(
         self,
         provider: Provider,
@@ -162,8 +274,11 @@ class Registry:
         db_key: str | None = None,
         enabled: bool = True,
         cooldown: bool = False,
+        model_cooldown: bool = False,
         alias: str = "auto",
         include_synthetic: bool = False,
+        capability: str | None = None,
+        exact: bool = False,
     ) -> tuple[bool, str]:
         if provider.synthetic and not include_synthetic:
             return False, "synthetic_excluded"
@@ -171,22 +286,24 @@ class Registry:
             return False, "disabled_in_dashboard"
         if provider.status != "FREE_VERIFIED":
             return False, f"status_{provider.status.lower()}"
-        if not provider.zero_cost_guaranteed:
-            return False, "zero_cost_not_guaranteed"
         if provider.requires_payment_method:
             return False, "requires_payment_method"
         if provider.commercial_use == "restricted" and not settings.allow_restricted_terms:
             return False, "commercial_use_restricted"
-        if settings.strict_zero_cost and not model.pricing_known_zero:
-            return False, "pricing_unknown"
+        ok, reason = self.effective_cost(provider, model)
+        if not ok:
+            return False, reason
         if provider.zero_cost_model_suffix and not model.id.endswith(provider.zero_cost_model_suffix):
             return False, "not_a_zero_cost_model_id"
+        if model_cooldown:
+            return False, "model_cooldown"
         if cooldown:
             return False, "provider_cooldown"
         if not self.key_available(provider, db_key):
             return False, "missing_api_key"
-        if alias != "auto" and alias not in model.capabilities:
-            return False, f"capability_{alias}_missing"
+        wanted = capability or alias
+        if not exact and wanted and wanted not in model.capabilities:
+            return False, f"capability_{wanted}_missing"
         return True, "ok"
 
 
@@ -199,7 +316,6 @@ _UNIT_SECONDS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400}
 
 
 def parse_duration(value: str | None) -> float | None:
-    """Parse '1m30s', '120', '500ms' into seconds."""
     if value is None:
         return None
     text = str(value).strip()
@@ -216,7 +332,6 @@ def parse_duration(value: str | None) -> float | None:
 
 
 def reset_to_datetime(value: str | Mapping | None, now: datetime | None = None) -> datetime | None:
-    """Normalise a reset header (duration, ISO-8601, or epoch) into UTC."""
     if value is None:
         return None
     now = now or datetime.now(timezone.utc)
@@ -234,15 +349,6 @@ def reset_to_datetime(value: str | Mapping | None, now: datetime | None = None) 
     seconds = parse_duration(text)
     if seconds is not None:
         return now + timedelta(seconds=seconds)
-    try:
-        numeric = float(text)
-    except ValueError:
-        numeric = None
-    if numeric is not None:
-        if numeric > 1e11:
-            return datetime.fromtimestamp(numeric / 1000, tz=timezone.utc)
-        if numeric > 1e9:
-            return datetime.fromtimestamp(numeric, tz=timezone.utc)
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
         return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)

@@ -49,6 +49,20 @@ def provider_state() -> dict[str, dict]:
     return {r["provider_id"]: r for r in rows}
 
 
+def model_state() -> dict[str, dict]:
+    rows = db.fetch_all("SELECT * FROM model_state")
+    return {f"{r['provider_id']}/{r['model_id']}": r for r in rows}
+
+
+def _model_in_cooldown(state: dict | None) -> bool:
+    if not state or not state.get("cooldown_until"):
+        return False
+    return state["cooldown_until"] > now()
+
+
+PRIORITIES = {"background", "normal", "high", "interactive"}
+
+
 def stored_key(provider_id: str) -> str | None:
     row = db.fetch_one("SELECT ciphertext FROM provider_keys WHERE provider_id = %s", (provider_id,))
     if not row:
@@ -67,10 +81,12 @@ def _in_cooldown(state: dict | None) -> bool:
 
 def candidates_for(alias: str, *, state: dict[str, dict] | None = None,
                    only: str | None = None,
-                   include_synthetic: bool | None = None) -> tuple[list[Candidate], list[dict]]:
+                   include_synthetic: bool | None = None,
+                   priority: str = "normal") -> tuple[list[Candidate], list[dict]]:
     if registry.loaded_at is None:
         registry.load()
     state = state if state is not None else provider_state()
+    mstate = model_state()
     if include_synthetic is None:
         include_synthetic = SYNTHETIC_ROUTING
     if only:
@@ -88,9 +104,11 @@ def candidates_for(alias: str, *, state: dict[str, dict] | None = None,
         for model in provider.models:
             if only and f"{provider.id}/{model.id}" != only:
                 continue
+            mkey = f"{provider.id}/{model.id}"
             allowed, reason = registry.eligibility(
-                provider, model, db_key=key, enabled=enabled, cooldown=cooldown, alias=alias,
-                include_synthetic=include_synthetic,
+                provider, model, db_key=key, enabled=enabled, cooldown=cooldown,
+                model_cooldown=_model_in_cooldown(mstate.get(mkey)),
+                alias=alias, include_synthetic=include_synthetic, exact=bool(only),
             )
             if allowed:
                 ok.append(Candidate(provider=provider, model=model))
@@ -98,7 +116,26 @@ def candidates_for(alias: str, *, state: dict[str, dict] | None = None,
                 rejected.append({"provider": provider.id, "model": model.id, "reason": reason})
     latency = {pid: (s.get("last_latency_ms") or 5000) for pid, s in state.items()}
     errors = {pid: (s.get("consecutive_errors") or 0) for pid, s in state.items()}
-    ok.sort(key=lambda c: (errors.get(c.provider.id, 0), latency.get(c.provider.id, 5000)))
+    mlatency = {k: (v.get("last_latency_ms") or 5000) for k, v in mstate.items()}
+    merrors = {k: (v.get("consecutive_errors") or 0) for k, v in mstate.items()}
+
+    for cand in ok:
+        mkey = f"{cand.provider.id}/{cand.model.id}"
+        cand.headroom = quota.counter_utilisation(cand.provider, cand.model).get("headroom")
+        cand.mkey = mkey  # type: ignore[attr-defined]
+
+    def score(cand: Candidate):
+        mkey = f"{cand.provider.id}/{cand.model.id}"
+        headroom = cand.headroom if cand.headroom is not None else 1.0
+        if priority == "background":
+            # background work prefers models with the most headroom, then latency
+            return (merrors.get(mkey, 0), -headroom, mlatency.get(mkey, 5000))
+        # interactive/high: quality first, then health, then headroom, then latency
+        quality = cand.model.quality or 50
+        return (merrors.get(mkey, 0) + errors.get(cand.provider.id, 0), -quality, -headroom,
+                mlatency.get(mkey, 5000))
+
+    ok.sort(key=score)
     return ok, rejected
 
 
@@ -146,6 +183,58 @@ def mark_failure(provider_id: str, status: int | None, message: str, retry_after
         "VALUES (%s, %s, %s, %s)",
         (provider_id, status, (message or "")[:300] or None, int(cooldown)),
     )
+
+
+def mark_model_success(provider_id: str, model_id: str, latency_ms: int) -> None:
+    db.execute(
+        "INSERT INTO model_state (provider_id, model_id) VALUES (%s, %s) "
+        "ON CONFLICT (provider_id, model_id) DO NOTHING",
+        (provider_id, model_id),
+    )
+    db.execute(
+        "UPDATE model_state SET consecutive_errors = 0, cooldown_until = NULL, last_error = NULL, "
+        "last_ok = now(), last_latency_ms = %s, updated_at = now() "
+        "WHERE provider_id = %s AND model_id = %s",
+        (latency_ms, provider_id, model_id),
+    )
+
+
+def mark_model_failure(provider_id: str, model_id: str, status: int | None,
+                       message: str, retry_after: float | None) -> None:
+    db.execute(
+        "INSERT INTO model_state (provider_id, model_id) VALUES (%s, %s) "
+        "ON CONFLICT (provider_id, model_id) DO NOTHING",
+        (provider_id, model_id),
+    )
+    row = db.fetch_one(
+        "SELECT consecutive_errors FROM model_state WHERE provider_id = %s AND model_id = %s",
+        (provider_id, model_id),
+    ) or {}
+    consecutive = int(row.get("consecutive_errors") or 0) + 1
+    if status == 429:
+        cooldown = min((retry_after or 45) * (2 ** (consecutive - 1)), 3600)
+    elif status and 400 <= status < 500:
+        cooldown = 120
+    else:
+        cooldown = min(30 * (2 ** (consecutive - 1)), 600)
+    db.execute(
+        "UPDATE model_state SET consecutive_errors = %s, cooldown_until = now() + %s * interval '1 second', "
+        "last_error = %s, updated_at = now() WHERE provider_id = %s AND model_id = %s",
+        (consecutive, int(cooldown), f"{status}: {message}"[:400], provider_id, model_id),
+    )
+
+
+def _record_failure(provider_id: str, model_id: str, status: int | None,
+                    message: str, retry_after: float | None) -> None:
+    """Model errors stay model-scoped; only provider-wide signals cool the provider."""
+    if status in (401, 403, 402):
+        mark_failure(provider_id, status, message, retry_after)
+    elif status == 429:
+        mark_failure(provider_id, status, message, retry_after)
+        mark_model_failure(provider_id, model_id, status, message, retry_after)
+    else:
+        # 400/404/413/422/5xx/timeouts are model or request specific.
+        mark_model_failure(provider_id, model_id, status, message, retry_after)
 
 
 def capture_quota(provider_id: str, headers) -> None:
@@ -259,12 +348,13 @@ def _retry_after(resp, text: str) -> float | None:
     return None
 
 def _log(request_id: str, alias: str, cand: Candidate | None, status: int | None, ok: bool,
-         latency_ms: int, usage: dict | None, stream: bool, client_name: str, error: str | None) -> None:
+         latency_ms: int, usage: dict | None, stream: bool, client_name: str, error: str | None,
+         priority: str | None = None) -> None:
     usage = usage or {}
     db.execute(
         "INSERT INTO request_log (request_id, alias, provider, model, status, ok, latency_ms, "
-        "prompt_tokens, completion_tokens, total_tokens, tokens_source, stream, client, error, synthetic) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        "prompt_tokens, completion_tokens, total_tokens, tokens_source, stream, client, error, synthetic, priority) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (
             request_id, alias,
             cand.provider.id if cand else None,
@@ -274,6 +364,7 @@ def _log(request_id: str, alias: str, cand: Candidate | None, status: int | None
             "provider" if usage.get("total_tokens") else None,
             stream, client_name, (error or "")[:800] or None,
             bool(cand and cand.provider.synthetic),
+            priority,
         ),
     )
 
@@ -304,7 +395,7 @@ def _usage_or_estimate(data: dict, payload: dict) -> tuple[dict, str]:
 
 
 async def complete(payload: dict, alias: str, client_name: str, request_id: str,
-                   only: str | None = None) -> dict:
+                   only: str | None = None, priority: str = "normal") -> dict:
     dkey = _dedupe_key(payload, alias, only)
     async with _dedupe_lock:
         hit = _dedupe.get(dkey)
@@ -313,24 +404,38 @@ async def complete(payload: dict, alias: str, client_name: str, request_id: str,
             cached.setdefault("hydra", {})["deduplicated"] = True
             return cached
 
-    candidates, rejected = candidates_for(alias, only=only)
+    candidates, rejected = candidates_for(alias, only=only, priority=priority)
     if not candidates:
         raise HTTPException(status_code=503,
                             detail=_error_body("no eligible zero-cost model for this capability", rejected[:20]))
 
+    estimate = _estimate_tokens(_prompt_text(payload)) + int(payload.get("max_tokens") or 256)
     attempts: list[dict] = []
     for cand in candidates:
         url, headers, body = _request_spec(cand, payload, stream=False)
         for attempt in range(1, settings.max_attempts_per_candidate + 1):
+            try:
+                plans = quota.reserve(cand.provider, cand.model, estimate, priority)
+            except quota.QuotaExceeded as exc:
+                attempts.append({"provider": cand.provider.id, "model": cand.model.id,
+                                 "quota": exc.reason, "window": exc.window})
+                break
+            except Exception as exc:  # noqa: BLE001 - quota engine must never crash a request
+                attempts.append({"provider": cand.provider.id, "model": cand.model.id,
+                                 "quota": f"engine_error: {type(exc).__name__}"})
+                break
+
             t0 = time.perf_counter()
             try:
                 resp = await client().post(url, json=body, headers=headers)
             except httpx.TimeoutException:
-                mark_failure(cand.provider.id, None, "timeout", None)
+                quota.release(plans)
+                _record_failure(cand.provider.id, cand.model.id, None, "timeout", None)
                 attempts.append({"provider": cand.provider.id, "model": cand.model.id, "error": "timeout"})
                 continue
             except httpx.HTTPError as exc:
-                mark_failure(cand.provider.id, None, str(exc), None)
+                quota.release(plans)
+                _record_failure(cand.provider.id, cand.model.id, None, str(exc), None)
                 attempts.append({"provider": cand.provider.id, "model": cand.model.id, "error": str(exc)[:200]})
                 continue
 
@@ -339,26 +444,31 @@ async def complete(payload: dict, alias: str, client_name: str, request_id: str,
             if resp.status_code == 200:
                 data = resp.json()
                 usage, tokens_source = _usage_or_estimate(data, payload)
+                actual = int(usage.get("total_tokens") or 0)
+                quota.settle(plans, estimate, actual)
                 mark_success(cand.provider.id, elapsed)
-                record_usage(cand.provider.id, int(usage.get("total_tokens") or 0))
-                _log(request_id, alias, cand, 200, True, elapsed, usage, False, client_name, None)
+                mark_model_success(cand.provider.id, cand.model.id, elapsed)
+                record_usage(cand.provider.id, actual)
+                _log(request_id, alias, cand, 200, True, elapsed, usage, False, client_name, None, priority)
                 data["hydra"] = {
                     "alias": f"hydra-{alias}",
                     "provider": cand.provider.id,
                     "model": cand.model.id,
                     "tokens_source": tokens_source,
                     "latency_ms": elapsed,
+                    "priority": priority,
                     "zero_cost": True,
                 }
                 async with _dedupe_lock:
                     _dedupe[dkey] = (time.monotonic(), data)
                 return data
 
+            quota.release(plans)
             message = (resp.text or "")[:400]
             retry_after = _retry_after(resp, message)
-
-            mark_failure(cand.provider.id, resp.status_code, message, retry_after)
-            _log(request_id, alias, cand, resp.status_code, False, elapsed, None, False, client_name, message)
+            _record_failure(cand.provider.id, cand.model.id, resp.status_code, message, retry_after)
+            _log(request_id, alias, cand, resp.status_code, False, elapsed, None, False,
+                 client_name, message, priority)
             attempts.append({"provider": cand.provider.id, "model": cand.model.id,
                              "status": resp.status_code, "error": message[:160]})
             if resp.status_code == 429:
@@ -374,21 +484,34 @@ async def complete(payload: dict, alias: str, client_name: str, request_id: str,
 
 
 async def stream(payload: dict, alias: str, client_name: str, request_id: str,
-                 only: str | None = None):
-    candidates, rejected = candidates_for(alias, only=only)
+                 only: str | None = None, priority: str = "normal"):
+    candidates, rejected = candidates_for(alias, only=only, priority=priority)
     if not candidates:
         raise HTTPException(status_code=503,
                             detail=_error_body("no eligible zero-cost model for this capability", rejected[:20]))
 
+    estimate = _estimate_tokens(_prompt_text(payload)) + int(payload.get("max_tokens") or 256)
     attempts: list[dict] = []
     for cand in candidates:
         url, headers, body = _request_spec(cand, payload, stream=True)
+        try:
+            plans = quota.reserve(cand.provider, cand.model, estimate, priority)
+        except quota.QuotaExceeded as exc:
+            attempts.append({"provider": cand.provider.id, "model": cand.model.id,
+                             "quota": exc.reason, "window": exc.window})
+            continue
+        except Exception as exc:  # noqa: BLE001
+            attempts.append({"provider": cand.provider.id, "model": cand.model.id,
+                             "quota": f"engine_error: {type(exc).__name__}"})
+            continue
+
         t0 = time.perf_counter()
         try:
             ctx = client().stream("POST", url, json=body, headers=headers)
             resp = await ctx.__aenter__()
         except httpx.HTTPError as exc:
-            mark_failure(cand.provider.id, None, str(exc), None)
+            quota.release(plans)
+            _record_failure(cand.provider.id, cand.model.id, None, str(exc), None)
             attempts.append({"provider": cand.provider.id, "error": str(exc)[:200]})
             continue
 
@@ -396,13 +519,16 @@ async def stream(payload: dict, alias: str, client_name: str, request_id: str,
             text = (await resp.aread()).decode(errors="replace")[:400]
             capture_quota(cand.provider.id, resp.headers)
             await ctx.__aexit__(None, None, None)
+            quota.release(plans)
             elapsed = int((time.perf_counter() - t0) * 1000)
-            mark_failure(cand.provider.id, resp.status_code, text, _retry_after(resp, text))
-            _log(request_id, alias, cand, resp.status_code, False, elapsed, None, True, client_name, text)
+            retry_after = _retry_after(resp, text)
+            _record_failure(cand.provider.id, cand.model.id, resp.status_code, text, retry_after)
+            _log(request_id, alias, cand, resp.status_code, False, elapsed, None, True,
+                 client_name, text, priority)
             attempts.append({"provider": cand.provider.id, "status": resp.status_code, "error": text[:160]})
             continue
 
-        async def gen(response=resp, context=ctx, chosen=cand, start=t0):
+        async def gen(response=resp, context=ctx, chosen=cand, start=t0, held=plans):
             usage: dict = {}
             try:
                 capture_quota(chosen.provider.id, response.headers)
@@ -418,20 +544,25 @@ async def stream(payload: dict, alias: str, client_name: str, request_id: str,
                                 pass
             finally:
                 elapsed = int((time.perf_counter() - start) * 1000)
-                if usage.get("total_tokens"):
-                    record_usage(chosen.provider.id, int(usage["total_tokens"]))
+                actual = int(usage.get("total_tokens") or 0)
+                try:
+                    if actual:
+                        quota.settle(held, estimate, actual)
+                        record_usage(chosen.provider.id, actual)
+                    else:
+                        quota.settle(held, estimate, estimate)
+                except Exception:  # noqa: BLE001
+                    pass
                 mark_success(chosen.provider.id, elapsed)
-                _log(request_id, alias, chosen, 200, True, elapsed, usage or None, True, client_name, None)
+                mark_model_success(chosen.provider.id, chosen.model.id, elapsed)
+                _log(request_id, alias, chosen, 200, True, elapsed, usage or None, True,
+                     client_name, None, priority)
                 try:
                     await context.__aexit__(None, None, None)
                 except Exception:
                     pass
 
         return gen()
-
-    raise HTTPException(status_code=503,
-                        detail=_error_body("all eligible zero-cost providers failed", attempts))
-
 
 # --------------------------------------------------------------------------- catalogue
 

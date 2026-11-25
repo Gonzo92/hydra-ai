@@ -16,6 +16,14 @@ from .db import db
 from .registry import registry
 
 
+def _prune_counters() -> None:
+    try:
+        db.execute("DELETE FROM usage_counter WHERE (window_kind = 'minute' AND window_start < now() - interval '2 days') "
+                   "OR (window_kind = 'day' AND window_start < now() - interval '62 days')")
+    except Exception:
+        pass
+
+
 def _seed_states() -> None:
     for provider in registry.providers:
         db.execute(
@@ -31,6 +39,7 @@ async def lifespan(app: FastAPI):
     db.migrate()
     registry.load()
     _seed_states()
+    _prune_counters()
     worker = asyncio.create_task(tasks.worker_loop())
     try:
         yield
@@ -89,17 +98,20 @@ async def chat_completions(request: Request, payload: dict = Body(...)):
     model = str(payload.get("model") or "hydra-auto")
     alias, only = orchestrator.resolve_alias(model)
     client_name = request.headers.get("x-hydra-client", "api")
+    priority = request.headers.get("x-hydra-priority", "normal").strip().lower()
+    if priority not in orchestrator.PRIORITIES:
+        priority = "normal"
     request_id = uuid.uuid4().hex
 
     if payload.get("stream"):
-        gen = await orchestrator.stream(payload, alias, client_name, request_id, only=only)
+        gen = await orchestrator.stream(payload, alias, client_name, request_id, only=only, priority=priority)
         return StreamingResponse(
             gen,
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "X-HYDRA-Request": request_id},
         )
 
-    result = await orchestrator.complete(payload, alias, client_name, request_id, only=only)
+    result = await orchestrator.complete(payload, alias, client_name, request_id, only=only, priority=priority)
     return JSONResponse(result, headers={"X-HYDRA-Request": request_id})
 
 
@@ -131,6 +143,10 @@ async def create_task(request: Request, payload: dict = Body(...)):
         raise HTTPException(status_code=400, detail="messages[] is required")
     model = str(body.get("model") or payload.get("model") or "hydra-auto")
     alias, _ = orchestrator.resolve_alias(model)
+    priority = request.headers.get("x-hydra-priority", "normal").strip().lower()
+    if priority not in orchestrator.PRIORITIES:
+        priority = "normal"
+    body["_priority"] = priority
     created = tasks.enqueue(body, alias, request.headers.get("x-hydra-client", "api"))
     return JSONResponse(created, status_code=202 if not created.get("deduplicated") else 200)
 
@@ -472,6 +488,7 @@ async def reload_registry(request: Request):
     auth.require_admin(request)
     registry.load()
     _seed_states()
+    _prune_counters()
     return {"ok": True, "providers": len(registry.providers)}
 
 

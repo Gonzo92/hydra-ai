@@ -1,12 +1,21 @@
-"""Read-only reporting surface used by /v1/usage and the dashboard."""
+"""Read-only reporting surface used by /v1/usage and the dashboard.
+
+Rules: never invent a number, always carry provenance, never sum shared quota as
+if it were independent, never combine incompatible units.
+"""
 from __future__ import annotations
 
 from datetime import datetime, timezone
 
 from . import orchestrator, quota, system
 from .config import settings
+import os
+
 from .db import db
-from .registry import registry
+
+from .registry import registry, AccountPlan
+
+INTELLIGENCE_WINDOWS = ("minute", "day")
 
 
 def _availability(provider, state: dict, has_key: bool, routable: bool) -> str:
@@ -66,44 +75,127 @@ def _provider_usage(provider_id: str) -> dict:
     }
 
 
-def _capacity(provider, snap: dict | None) -> dict:
-    """Capacity is reported, derived or unknown. Never invented."""
-    limits = provider.limits or {}
-
-    if snap and snap.get("requests_limit") and snap.get("requests_reset_at") and snap.get("captured_at"):
-        window = (snap["requests_reset_at"] - snap["captured_at"]).total_seconds()
-        if window > 0:
-            per_day = int(round(snap["requests_limit"] * (86400 / window)))
-            return {
-                "source": "provider-headers",
-                "confidence": "verified",
-                "requests_per_window": snap["requests_limit"],
-                "window_seconds": int(window),
-                "daily_estimate": per_day,
-                "monthly_estimate": per_day * 30,
-                "basis": "provider-reported limit and reset header",
-            }
-
-    if limits.get("daily_requests_estimate"):
-        daily = int(limits["daily_requests_estimate"])
+def _account(provider) -> dict:
+    acc: AccountPlan | None = provider.account
+    if acc is None:
         return {
-            "source": "derived",
-            "confidence": "estimated",
-            "requests_per_window": None,
-            "window_seconds": None,
-            "daily_estimate": daily,
-            "monthly_estimate": daily * 30,
-            "basis": limits.get("estimate_basis") or "derived from an observed interval",
+            "plan": "n/a",
+            "billing_enabled": None,
+            "overage": None,
+            "evidence": "unknown",
+            "verified_at": None,
+            "expires_at": None,
+            "problem": None if provider.models and all(m.pricing_known_zero for m in provider.models) else "no_account_record",
+            "notes": "",
         }
+    return {
+        "plan": acc.plan,
+        "price_usd": acc.price_usd,
+        "organization": acc.organization,
+        "project": acc.project,
+        "billing_enabled": acc.billing_enabled,
+        "overage": acc.overage,
+        "evidence": acc.evidence,
+        "verified_at": acc.verified_at,
+        "expires_at": acc.expires_at,
+        "problem": acc.problem(),
+        "notes": acc.notes,
+    }
+
+
+def _model_view(provider, model, state, db_key, mstates) -> dict:
+    allowed, reason = registry.eligibility(
+        provider, model, db_key=db_key, enabled=state.get("enabled", True),
+        cooldown=orchestrator._in_cooldown(state),
+        model_cooldown=orchestrator._model_in_cooldown(mstates.get(f"{provider.id}/{model.id}")),
+    )
+    usage = quota.usage_for(provider.id, model.id)
+    limits = dict(model.limits or {})
+    remaining = {}
+    for window in INTELLIGENCE_WINDOWS:
+        lim_r = limits.get("rpd" if window == "day" else "rpm")
+        lim_t = limits.get("tpd" if window == "day" else "tpm")
+        used = usage["used"].get(window, {"requests": 0, "tokens": 0})
+        remaining[window] = {
+            "requests_limit": lim_r,
+            "requests_remaining": None if lim_r is None else max(0, lim_r - used["requests"]),
+            "tokens_limit": lim_t,
+            "tokens_remaining": None if lim_t is None else max(0, lim_t - used["tokens"]),
+            "requests_used": used["requests"],
+            "tokens_used": used["tokens"],
+            "reset_at": usage["reset_at"].get(window),
+            "reset_in_seconds": _countdown(usage["reset_at"].get(window)),
+        }
+    return {
+        "id": model.id,
+        "name": model.name,
+        "capabilities": model.capabilities,
+        "context": model.context,
+        "tools": model.tools,
+        "vision": model.vision,
+        "stream": model.stream,
+        "quality": model.quality,
+        "pricing_input_per_1m": model.pricing_input_per_1m,
+        "pricing_output_per_1m": model.pricing_output_per_1m,
+        "limits": limits,
+        "limits_source": model.limits_source,
+        "shared_group": model.shared_group,
+        "quota": remaining,
+        "routable": allowed,
+        "reason": reason,
+        "usage_24h": _model_usage(provider.id).get(model.id, {"requests": 0, "tokens": 0}),
+        "notes": model.notes,
+    }
+
+
+def _capacity_summary(providers: list[dict]) -> dict:
+    console_rpd = 0
+    console_tpd = 0
+    stt_seconds = 0
+    audio_models = 0
+    providers_with_console = 0
+    independence_verified = False
+    unknown_routable: list[str] = []
+
+    for p in providers:
+        if not p["routable"]:
+            continue
+        if p["account"].get("evidence") == "user_verified_console":
+            providers_with_console += 1
+            provider_sum = 0
+            for m in p["models"]:
+                lim = m["limits"] or {}
+                if "stt" in (m.get("capabilities") or []) and lim.get("audio_seconds_per_day"):
+                    stt_seconds += int(lim["audio_seconds_per_day"])
+                    audio_models += 1
+                    continue
+                if not m["routable"] or "auto" not in (m.get("capabilities") or []):
+                    continue
+                if m["limits_source"] == "user_verified_console":
+                    provider_sum += int(lim.get("rpd") or 0)
+                    console_tpd += int(lim.get("tpd") or 0)
+            console_rpd += provider_sum
+        if p["quota"]["source"] == "unknown" and not any(
+            (m["limits"] or {}).get("rpd") for m in p["models"]
+        ):
+            unknown_routable.append(p["id"])
 
     return {
-        "source": "unknown",
-        "confidence": "none",
-        "requests_per_window": None,
-        "window_seconds": None,
-        "daily_estimate": None,
-        "monthly_estimate": None,
-        "basis": "provider exposes no quota headers and no documented derivation",
+        "verified_model_rpd_sum": console_rpd or None,
+        "verified_model_tpd_sum": console_tpd or None,
+        "independence_verified": independence_verified,
+        "aggregate_daily_requests": None,
+        "aggregate_daily_tokens": None,
+        "theoretical_daily_requests": console_rpd or None,
+        "theoretical_monthly_requests": console_rpd * 30 if console_rpd else None,
+        "stt_audio_seconds_per_day": stt_seconds or None,
+        "stt_models": audio_models,
+        "neurons": None,
+        "providers_with_console_limits": providers_with_console,
+        "providers_without_known_quota": unknown_routable,
+        "note": ("Per-model limits are user-verified for %d providers. Whether those models share one "
+                 "pool is NOT verified, so the only aggregate reported is theoretical. Verified "
+                 "aggregate stays null instead of being invented." % providers_with_console),
     }
 
 
@@ -111,6 +203,7 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
     if registry.loaded_at is None:
         registry.load()
     states = orchestrator.provider_state()
+    mstates = orchestrator.model_state()
 
     providers: list[dict] = []
     for provider in registry.providers:
@@ -119,23 +212,12 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
         state = states.get(provider.id, {})
         db_key = orchestrator.stored_key(provider.id) if provider.needs_key else None
         has_key = registry.key_available(provider, db_key)
-        routable_models = []
-        reasons: set[str] = set()
-        for model in provider.models:
-            allowed, reason = registry.eligibility(
-                provider, model, db_key=db_key, enabled=state.get("enabled", True),
-                cooldown=orchestrator._in_cooldown(state),
-                include_synthetic=include_synthetic or provider.synthetic,
-            )
-            if allowed:
-                routable_models.append(model.id)
-            else:
-                reasons.add(reason)
+
+        models = [_model_view(provider, m, state, db_key, mstates) for m in provider.models]
+        routable_models = [m["id"] for m in models if m["routable"]]
+        reasons = {m["reason"] for m in models if not m["routable"]}
 
         snap = quota.provider_quota(provider.id)
-        usage = _model_usage(provider.id)
-        capacity = _capacity(provider, quota.snapshot_for(provider.id))
-
         providers.append({
             "id": provider.id,
             "name": provider.name,
@@ -151,6 +233,8 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
             "commercial_use": provider.commercial_use,
             "verified_at": provider.verified_at,
             "docs": provider.docs,
+            "account": _account(provider),
+            "quota_relationship": provider.quota_relationship,
             "last_ok": state["last_ok"].isoformat() if state.get("last_ok") else None,
             "last_error": state.get("last_error"),
             "last_latency_ms": state.get("last_latency_ms"),
@@ -163,23 +247,9 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
                 **snap,
                 "reset_in_seconds": _countdown(snap.get("requests_reset_at") or snap.get("tokens_reset_at")),
             },
-            "capacity": capacity,
             "usage": _provider_usage(provider.id),
-            "models": [
-                {
-                    "id": model.id,
-                    "name": model.name,
-                    "capabilities": model.capabilities,
-                    "context": model.context,
-                    "tools": model.tools,
-                    "vision": model.vision,
-                    "pricing_input_per_1m": model.pricing_input_per_1m,
-                    "pricing_output_per_1m": model.pricing_output_per_1m,
-                    "routable": model.id in routable_models,
-                    "usage_24h": usage.get(model.id, {"requests": 0, "tokens": 0}),
-                }
-                for model in provider.models
-            ],
+            "models": models,
+            "notes": provider.notes,
         })
 
     totals = db.fetch_one(
@@ -196,9 +266,6 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
     ) or {}
 
     routable = [p for p in providers if p["routable"]]
-    known = [p for p in routable if p["capacity"]["daily_estimate"]]
-    agg_daily = sum(p["capacity"]["daily_estimate"] for p in known) if known else None
-
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "policy": {
@@ -206,15 +273,11 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
             "allow_restricted_terms": settings.allow_restricted_terms,
             "synthetic_routing": orchestrator.SYNTHETIC_ROUTING,
             "execution_mode": orchestrator.EXECUTION,
+            "interactive_reserve_pct": int(os.getenv("HYDRA_RESERVE_PCT", "20")),
             "routable_providers": len(routable),
+            "routable_models": sum(len(p["routable_models"]) for p in routable),
         },
-        "capacity": {
-            "aggregate_daily_estimate": agg_daily,
-            "aggregate_monthly_estimate": agg_daily * 30 if agg_daily is not None else None,
-            "providers_with_known_capacity": len(known),
-            "routable_providers": len(routable),
-            "basis": "Sum of provider-level estimates only. Models inside one provider are never summed as separate capacity, and unknown providers are excluded rather than guessed.",
-        },
+        "capacity": _capacity_summary(providers),
         "totals": {
             "requests_24h": int(totals.get("requests_24h") or 0),
             "tokens_24h": int(totals.get("tokens_24h") or 0),
@@ -228,8 +291,9 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
         "providers": providers,
         "system": system.snapshot(),
         "notes": [
-            "Quota values are provider-reported when available, otherwise locally counted, otherwise unknown.",
-            "No value is ever inferred to fill a gap.",
-            "synthetic_* counters describe local test traffic and are excluded from requests_24h.",
+            "Quota values are provider-reported, user-verified from the console, derived or unknown - never invented.",
+            "Unknown remains null and is displayed as 'unknown', not as 0 or 100%.",
+            "Synthetic traffic is counted separately and excluded from real totals.",
+            "Per-model console limits are not summed into a guaranteed aggregate because quota sharing is unverified.",
         ],
     }

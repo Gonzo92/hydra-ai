@@ -2,6 +2,18 @@
 
 ## Done
 
+- [x] Phase 4: account-aware zero-cost policy (catalog price vs account plan)
+- [x] Groq Free plan activated: 4 general + 2 STT + 3 safety models, console limits
+- [x] Gemini expanded: 3.5-flash-lite (500 RPD), 2.5-flash-lite, 3.8-flash
+- [x] Cloudflare investigated and blocked with a precise reason (token 401/403, no usage API, billable overage)
+- [x] Per-model quota engine: counters, atomic reservations, settlement, reserve for background
+- [x] Model-level cooldown; provider cooldown only for 401/402/403/429
+- [x] Capability routing (json/tools/stt/safety) and workload priorities
+- [x] Capacity separation: verified per-model sum, theoretical aggregate, unknown, STT, neurons
+- [x] Dashboard model quota matrix + AMOLED mobile control panel with auto-refresh
+- [x] n8n inference and research workflows imported, inactive
+- [x] 20 unit tests + 23 live acceptance checks passing
+
 - [x] Phase 3: six credentials probed (Groq, OpenRouter, Gemini, Cloudflare, Mistral, Cohere)
 - [x] OpenRouter (4 `:free`), Gemini (flash-lite), Pollinations acting as the live free fabric
 - [x] All six aliases exposed, including vision via Nemotron Super VL (image test passed)
@@ -41,19 +53,14 @@
 
 ## Next
 
-- [ ] **Blocker (operator):** confirm in the Groq console that the account is on
-      the free tier with no billing, then flip `groq` to `FREE_VERIFIED` and its
-      prices to `0.0` only if that is true.
-- [ ] **Blocker (operator):** add `CLOUDFLARE_ACCOUNT_ID` to `/opt/hydra/.env`
-      for Cloudflare Workers AI (token is already stored).
+- [ ] **Blocker (operator):** reissue the Cloudflare token with *Workers AI: Read*
+      + *Account: Read* for account `d2c24d4f…`; the current one is rejected
+      (401/403) and `/ai/usage` 404s, so neuron ceilings cannot be enforced.
 - [ ] **Blocker (operator):** set up the n8n owner account, then activate the
-      imported workflows deliberately.
+      imported workflows deliberately (5 exist, all inactive).
+- [ ] Prove quota independence for Groq/Gemini only if you accept the quota cost
+      of doing so; until then the verified aggregate stays `null`.
 - [ ] Decide on Pollinations commercial-use terms (`commercial_use: unknown`).
 - [ ] Upgrade Postgres 16 → 17 before n8n drops compatibility support.
-- [ ] Add a provider that emits `x-ratelimit-*` headers *and* is free (Groq would
-      qualify once unblocked) so `quota_snapshot` fills with verified values.
-- [ ] Per-model cooldown: today a 429 on one OpenRouter model cools the whole
-      provider, even though its upstreams are independent.
-- [ ] Research engine + market scanner workflows, with untrusted-content handling.
-- [ ] Optional: join the tailnet for phone/laptop access.
-- [ ] Optional: migrate storage from SD to NVMe.
+- [ ] Build the controlled benchmark suite (deterministic dataset, manual runs).
+- [ ] Optional: join the tailnet; migrate SD → NVMe.

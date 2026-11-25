@@ -48,9 +48,11 @@ for p in d["providers"]:
         for k in ("requests_limit", "requests_remaining", "tokens_limit", "tokens_remaining"):
             if q.get(k) is not None:
                 bad.append(f"{p['id']}: {q['source']} exposed {k}")
-    if p["capacity"]["daily_estimate"] is not None and p["capacity"]["source"] == "unknown":
-        bad.append(f"{p['id']}: unknown capacity with a value")
-ok = (not bad and "capacity" in d and "aggregate_daily_estimate" in d["capacity"]
+    for m in p["models"]:
+        day = (m.get("quota") or {}).get("day") or {}
+        if day.get("requests_limit") is None and day.get("requests_remaining") is not None:
+            bad.append(f"{p['id']}/{m['id']}: remaining without a limit")
+ok = (not bad and "capacity" in d and "theoretical_daily_requests" in d["capacity"] and "independence_verified" in d["capacity"]
       and d["policy"]["strict_zero_cost"] is True)
 print(("PASS  " if ok else "FAIL  ") + "quota/capacity provenance invariants")
 for b in bad:
@@ -87,10 +89,45 @@ print(("PASS  " if ok else "FAIL  ") + f"aliases={sorted(aliases)} providers={so
 sys.exit(0 if ok else 1)
 PY
 
+echo "=== account-aware activation ==="
+curl -sS -m 20 -H "$USAGE" "$BASE/v1/usage" -o /tmp/usage4.json
+python3 - <<'PY' && pass=$((pass+1)) || fail=$((fail+1))
+import json, sys
+d = json.load(open("/tmp/usage4.json"))
+by = {p["id"]: p for p in d["providers"]}
+problems = []
+groq = by.get("groq", {})
+if groq.get("account", {}).get("plan") != "free": problems.append("groq plan not free")
+if groq.get("account", {}).get("billing_enabled") is not False: problems.append("groq billing not proven off")
+if groq.get("quota_relationship") != "assumed_independent": problems.append("groq quota relationship not declared")
+if not groq.get("routable_models"): problems.append("groq has no routable models")
+cap = d["capacity"]
+if cap.get("independence_verified") is not False: problems.append("independence must stay unverified")
+if cap.get("aggregate_daily_requests") is not None: problems.append("aggregate must be null while unverified")
+if not cap.get("theoretical_daily_requests"): problems.append("theoretical capacity missing")
+if not cap.get("stt_audio_seconds_per_day"): problems.append("stt capacity missing")
+ok = not problems
+print(("PASS  " if ok else "FAIL  ") + f"account-aware policy (theoretical rpd={cap.get('theoretical_daily_requests')}, tpd={cap.get('verified_model_tpd_sum')}, stt={cap.get('stt_audio_seconds_per_day')})")
+for p in problems: print("      ", p)
+sys.exit(0 if ok else 1)
+PY
+
+echo "=== per-model quota provenance ==="
+python3 - <<'PY' && pass=$((pass+1)) || fail=$((fail+1))
+import json, sys
+d = json.load(open("/tmp/usage4.json"))
+console = [(p["id"], m["id"], m["limits"]) for p in d["providers"] for m in p["models"]
+           if m["limits_source"] == "user_verified_console"]
+ok = len(console) >= 10 and any(m.get("rpd") for _, _, m in console)
+print(("PASS  " if ok else "FAIL  ") + f"{len(console)} models carry console-verified limits")
+sys.exit(0 if ok else 1)
+PY
+
 echo "=== blocked providers stay blocked ==="
-check "groq model blocked" "$(code -H "$API" -H 'Content-Type: application/json' -d '{"model":"groq/openai/gpt-oss-20b","messages":[{"role":"user","content":"no"}]}' "$BASE/v1/chat/completions")" "503"
 check "mistral model blocked" "$(code -H "$API" -H 'Content-Type: application/json' -d '{"model":"mistral/mistral-small-latest","messages":[{"role":"user","content":"no"}]}' "$BASE/v1/chat/completions")" "503"
 check "cohere model blocked" "$(code -H "$API" -H 'Content-Type: application/json' -d '{"model":"cohere/command-r-08-2024","messages":[{"role":"user","content":"no"}]}' "$BASE/v1/chat/completions")" "503"
+check "cloudflare model blocked" "$(code -H "$API" -H 'Content-Type: application/json' -d '{"model":"cloudflare/@cf/meta/llama-3-8b-instruct","messages":[{"role":"user","content":"no"}]}' "$BASE/v1/chat/completions")" "503"
+check "safety model reachable only by exact id" "$(code -H "$API" -H 'Content-Type: application/json' -d '{"model":"groq/openai/gpt-oss-safeguard-20b","messages":[{"role":"user","content":"hello"}],"max_tokens":8}' "$BASE/v1/chat/completions")" "200"
 
 echo "=== real inference through hydra-auto ==="
 sleep 46
@@ -101,7 +138,7 @@ python3 - <<'PY' && pass=$((pass+1)) || fail=$((fail+1))
 import json, sys
 d = json.load(open("/tmp/acc.json"))
 h = d.get("hydra", {})
-ok = h.get("provider") in {"openrouter", "gemini", "pollinations"} and h.get("zero_cost") is True
+ok = h.get("provider") in {"openrouter", "gemini", "groq", "pollinations"} and h.get("zero_cost") is True
 print(("PASS  " if ok else "FAIL  ") + f"hydra-auto -> {h.get('provider')} zero_cost={h.get('zero_cost')} {h.get('latency_ms')}ms")
 sys.exit(0 if ok else 1)
 PY
@@ -118,7 +155,7 @@ if grep -q "max-width: 520px" dashboard/styles.css; then echo "PASS  mobile brea
 if grep -q "admin/api/quotas" dashboard/app.js; then echo "PASS  dashboard consumes quotas API"; pass=$((pass+1)); else echo "FAIL  dashboard quotas"; fail=$((fail+1)); fi
 TOTAL=$(docker compose exec -T db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -A -t -c "SELECT count(*) FROM workflow_entity;")
 ACTIVE=$(docker compose exec -T db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -A -t -c "SELECT count(*) FROM workflow_entity WHERE active;")
-check "workflows imported" "$(echo $TOTAL | tr -d ' ')" "3"
+check "workflows imported" "$(echo $TOTAL | tr -d ' ')" "5"
 check "no workflow active" "$(echo $ACTIVE | tr -d ' ')" "0"
 
 echo "=== services ==="

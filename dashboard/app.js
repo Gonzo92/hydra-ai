@@ -3,6 +3,7 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
 const TITLES = {
   overview: ["Overview", "live state of the zero-cost inference fabric"],
+  mobile: ["Mobile control panel", "compact AMOLED view, refreshes every 5 s"],
   providers: ["Providers", "registry, health and enablement"],
   models: ["Models", "capabilities, pricing and routability"],
   usage: ["Usage & Quotas", "estimated local consumption, never fabricated"],
@@ -169,7 +170,7 @@ $("#btn-refresh").addEventListener("click", () => load(current));
 
 function scheduleAutoRefresh(page) {
   if (timer) { clearInterval(timer); timer = null; }
-  if (["overview", "usage", "requests", "queue", "system"].includes(page)) {
+  if (["overview", "mobile", "usage", "requests", "queue", "system"].includes(page)) {
     timer = setInterval(() => { if (!document.hidden) load(page, true); }, 10000);
   }
 }
@@ -178,6 +179,7 @@ function scheduleAutoRefresh(page) {
 
 const renderers = {
   overview: renderOverview,
+  mobile: renderMobile,
   providers: renderProviders,
   models: renderModels,
   usage: renderUsage,
@@ -312,6 +314,101 @@ function metricCard(label, value, sub, barValue = null) {
     </div>`;
 }
 
+/* ---------------------------------------------------------------- mobile */
+
+async function renderMobile() {
+  const [q, health] = await Promise.all([api("/admin/api/quotas"), api("/health")]);
+  const cap = q.capacity || {};
+  const t = q.totals || {};
+  const sys = q.system || {};
+  const mem = sys.memory || {};
+  const healthOk = health.status === "ok";
+  const providers = (q.providers || []).filter((p) => p.status === "FREE_VERIFIED" || p.availability === "cooldown");
+
+  const stateClass = (p) => {
+    if (p.availability === "up") return "up";
+    if (p.availability === "cooldown") return "cool";
+    if (p.availability === "disabled" || p.availability === "not_verified") return "off";
+    return "bad";
+  };
+  const stateLabel = (p) => {
+    if (p.availability === "up") return "active";
+    if (p.availability === "cooldown") return `cooldown ${fmtCountdown(p.cooldown_seconds_left)}`;
+    if (p.availability === "disabled") return "disabled";
+    if (p.availability === "not_verified") return "unverified";
+    if (p.availability === "not_configured") return "no credentials";
+    return p.availability;
+  };
+
+  $("#page-mobile").innerHTML = `
+    <div class="mcp">
+      <div class="mcp-head">
+        <span><span class="mcp-dot ${healthOk ? "mcp-state-up" : "mcp-state-bad"}"></span>${healthOk ? "connected" : "degraded"}</span>
+        <span>${esc(new Date().toLocaleTimeString("en-GB", { hour12: false }))}</span>
+      </div>
+
+      <div class="mcp-grid">
+        <div class="mcp-card">
+          <div class="mcp-label">Requests today</div>
+          <div class="mcp-value">${fmtInt(t.requests_24h || 0)}</div>
+          <div class="mcp-sub">${fmtInt(t.failures_24h || 0)} failed</div>
+        </div>
+        <div class="mcp-card">
+          <div class="mcp-label">Tokens today</div>
+          <div class="mcp-value">${fmtInt(t.tokens_24h || 0)}</div>
+          <div class="mcp-sub">zero-cost policy on</div>
+        </div>
+        <div class="mcp-card">
+          <div class="mcp-label">Quota / day</div>
+          <div class="mcp-value sm">${cap.theoretical_daily_requests === null || cap.theoretical_daily_requests === undefined ? "unknown" : fmtInt(cap.theoretical_daily_requests)}</div>
+          <div class="mcp-sub">theoretical, independence unverified</div>
+        </div>
+        <div class="mcp-card">
+          <div class="mcp-label">Queue</div>
+          <div class="mcp-value sm">${fmtInt(t.queued_tasks || 0)} <span class="mcp-sub">queued</span></div>
+          <div class="mcp-sub">${fmtInt(t.running_tasks || 0)} running</div>
+        </div>
+        <div class="mcp-card">
+          <div class="mcp-label">CPU</div>
+          <div class="mcp-value sm">${sys.cpu_percent === null || sys.cpu_percent === undefined ? "—" : sys.cpu_percent + "%"}</div>
+          <div class="mcp-sub">${sys.cpu_count || 0} cores</div>
+        </div>
+        <div class="mcp-card">
+          <div class="mcp-label">Memory</div>
+          <div class="mcp-value sm">${mem.percent === null || mem.percent === undefined ? "—" : mem.percent + "%"}</div>
+          <div class="mcp-sub">${sys.temperature_c === null || sys.temperature_c === undefined ? "temp unknown" : sys.temperature_c + " °C"}</div>
+        </div>
+      </div>
+
+      <div class="mcp-card wide">
+        <div class="mcp-label">Providers</div>
+        ${providers.map((p) => `
+          <div class="mcp-prov">
+            <span class="mcp-name"><span class="mcp-dot mcp-state-${stateClass(p)}"></span>${esc(p.id)}</span>
+            <span class="mcp-right mcp-state-${stateClass(p)}">${esc(stateLabel(p))}</span>
+          </div>`).join("") || '<div class="mcp-sub">no providers</div>'}
+      </div>
+
+      <div class="mcp-card wide">
+        <div class="mcp-label">Models · remaining today</div>
+        ${(q.providers || []).flatMap((p) => (p.models || []).filter((m) => m.routable).map((m) => {
+          const d = m.quota.day || {};
+          const left = d.requests_remaining;
+          return `<div class="mcp-prov">
+            <span class="mcp-name" title="${esc(p.id + "/" + m.id)}">${esc(m.id.length > 26 ? m.id.slice(0, 26) + "…" : m.id)}</span>
+            <span class="mcp-right ${left === 0 ? "mcp-state-bad" : ""}">${left === null || left === undefined ? "unknown" : fmtInt(left) + " left"}</span>
+          </div>`;
+        })).join("") || '<div class="mcp-sub">no routable models</div>'}
+      </div>
+
+      <div class="mcp-card wide">
+        <div class="mcp-label">Zero-cost policy</div>
+        <div class="mcp-sub">API cost ${(t.api_cost_pln || 0).toFixed(2)} PLN · ${fmtInt(q.policy.routable_models || 0)} routable models · ${fmtInt(q.policy.routable_providers || 0)} providers</div>
+      </div>
+    </div>
+  `;
+}
+
 /* ---------------------------------------------------------------- providers */
 
 async function renderProviders() {
@@ -385,31 +482,59 @@ async function renderProviders() {
 /* ---------------------------------------------------------------- models */
 
 async function renderModels() {
-  const data = await api("/admin/api/models");
+  const q = await api("/admin/api/quotas");
+  const rows = [];
+  for (const p of (q.providers || [])) {
+    for (const m of (p.models || [])) {
+      rows.push({ p, m });
+    }
+  }
+  const cell = (v) => (v === null || v === undefined ? '<span class="dim">unknown</span>' : fmtInt(v));
   $("#page-models").innerHTML = `
     <div class="card">
       <h2>Aliases</h2>
-      <div class="row wrap">${data.aliases.map((a) => `<code>${esc(a)}</code>`).join("")}</div>
-      <div class="small dim" style="margin-top:10px">Aliases exist only when at least one verified free model matches the capability.</div>
+      <div class="row wrap">${["hydra-auto","hydra-code","hydra-reasoning","hydra-fast","hydra-long-context","hydra-vision"]
+        .map((a) => `<code>${esc(a)}</code>`).join("")}</div>
+      <div class="small dim" style="margin-top:10px">Aliases exist only when a verified free model matches the capability. Provider-reported and console-verified limits are shown per model; missing values stay unknown.</div>
     </div>
     <div style="height:12px"></div>
     <div class="card">
-      <h2>Model matrix</h2>
+      <h2>Model matrix and quotas <span class="dim small mono">${rows.length} models</span></h2>
+      <div class="table-scroll">
       <table>
-        <thead><tr><th>Model id</th><th>Capabilities</th><th class="num">Context</th><th>Tools</th><th>Vision</th><th class="num">In / Out USD per 1M</th><th>Routable</th></tr></thead>
+        <thead><tr>
+          <th>Model</th><th>Routable</th><th>Caps</th><th class="num">Ctx</th>
+          <th class="num">RPM</th><th class="num">RPD left</th>
+          <th class="num">TPM</th><th class="num">TPD left</th>
+          <th>Reset (day)</th><th>Limits source</th><th>Pricing 1M</th>
+        </tr></thead>
         <tbody>
-          ${data.models.map((m) => `
+          ${rows.map(({ p, m }) => {
+            const lim = m.limits || {};
+            const day = (m.quota || {}).day || {};
+            const reset = day.reset_in_seconds;
+            return `
             <tr>
-              <td class="mono">${esc(m.id)}</td>
-              <td class="small">${m.capabilities.map((c) => `<span class="tag">${esc(c)}</span>`).join(" ")}</td>
-              <td class="num mono">${m.context ? fmtInt(m.context) : "—"}</td>
-              <td>${m.tools ? "yes" : '<span class="dim">no</span>'}</td>
-              <td>${m.vision ? "yes" : '<span class="dim">no</span>'}</td>
-              <td class="num mono">${m.pricing_input_per_1m === null ? "unknown" : m.pricing_input_per_1m} / ${m.pricing_output_per_1m === null ? "unknown" : m.pricing_output_per_1m}</td>
+              <td>
+                <div class="mono small">${esc(m.id)}</div>
+                <div class="small dim">${esc(p.id)}</div>
+              </td>
               <td>${m.routable ? '<span class="tag free">yes</span>' : `<span class="tag off" title="${esc(m.reason)}">${esc(m.reason)}</span>`}</td>
-            </tr>`).join("") || `<tr><td colspan="7" class="empty">no models registered</td></tr>`}
+              <td class="small">${(m.capabilities || []).join(" ")}</td>
+              <td class="num mono">${m.context === null || m.context === undefined ? "—" : fmtInt(m.context)}</td>
+              <td class="num mono">${cell(lim.rpm)}</td>
+              <td class="num mono">${cell(day.requests_remaining)}</td>
+              <td class="num mono">${cell(lim.tpm)}</td>
+              <td class="num mono">${cell(day.tokens_remaining)}</td>
+              <td class="mono small">${reset === null || reset === undefined ? '<span class="dim">—</span>' : fmtCountdown(reset)}</td>
+              <td><span class="source-chip ${m.limits_source === "unknown" ? "unknown" : m.limits_source === "theoretical" ? "estimated" : "provider"}">${esc(m.limits_source)}</span></td>
+              <td class="num mono small">${m.pricing_input_per_1m === null || m.pricing_input_per_1m === undefined ? "unknown" : m.pricing_input_per_1m} / ${m.pricing_output_per_1m === null || m.pricing_output_per_1m === undefined ? "unknown" : m.pricing_output_per_1m}</td>
+            </tr>`;
+          }).join("") || `<tr><td colspan="11" class="empty">no models registered</td></tr>`}
         </tbody>
       </table>
+      </div>
+      <div class="small dim" style="margin-top:10px">Limits provenance: <span class="source-chip provider">user_verified_console</span> console-verified, <span class="source-chip estimated">theoretical</span> derived, <span class="source-chip unknown">unknown</span> not published. Aggregate capacity is never summed when sharing is unverified.</div>
     </div>
   `;
 }

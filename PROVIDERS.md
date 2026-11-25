@@ -1,99 +1,117 @@
-# Provider registry — Phase 3
+# Provider registry — Phase 4
 
 Source of truth: [`registry/providers.yaml`](registry/providers.yaml).
-Only `FREE_VERIFIED` + `zero_cost_guaranteed` + pricing `0/0` is ever routable.
 
-| Provider | Status | Evidence (2026-11-25) | Routable |
-| --- | --- | --- | --- |
-| **openrouter** | FREE_VERIFIED | 4 `:free` models verified live, `usage.cost = 0`, `/models` pricing `0/0` | 4 models |
-| **gemini** | FREE_VERIFIED | flash-lite HTTP 200 with real usage; free tier per Google docs | 1 model |
-| **pollinations** | FREE_VERIFIED | HTTP 200, `user_tier=anonymous`, no key/card, 45 s spacing | 1 model |
-| **groq** | FREE_UNVERIFIED | key works; headers show 1000 req / 8000 tok per minute, but `/models` advertises **non-zero prices** | blocked |
-| **cloudflare** | REQUIRES_CONFIGURATION | token stored, **`CLOUDFLARE_ACCOUNT_ID` missing** | blocked |
-| **mistral** | PAID_BLOCKED | key authenticates (51 models) but free API access was withdrawn | blocked |
-| **cohere** | PAID_BLOCKED | key authenticates (37 models) but trial credentials are evaluation-only | blocked |
-| **cerebras** | PAID_BLOCKED | no renewable free tier | blocked |
-| **llm7** | PAID_BLOCKED | paid aggregator | blocked |
-| sambanova / nvidia / huggingface / zai | REQUIRES_CONFIGURATION | no key configured | blocked |
-| mock | FREE_VERIFIED (synthetic) | local test double | excluded |
+Cost verdict = **catalog price is zero** OR **the account is provably free**
+(plan `free`, billing off, overage blocked, verified evidence, not expired).
+Catalog prices are never overwritten. Unknown anything → fail closed.
 
-## Active models
+## Provider summary
 
-| Model id | Provider | Context | Tools | Vision | Capabilities |
+| Provider | Auth | Account plan | Billing | Overage | Active models | Daily quota | Routing |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **groq** | OK | free (console) | off (console) | blocked | 9 (4 general, 2 STT, 3 safety) | 10,000 req/d general · 1.1M tok/d | **active** |
+| **gemini** | OK | free (console) | off (console) | blocked | 3 general | 540 req/d · 500k in-TPM | **active** |
+| **openrouter** | OK | not claimed | unknown | unknown | 4 `:free` | unknown | **active** (catalog price 0 proven) |
+| **pollinations** | n/a | none | n/a | n/a | 1 | theoretical 1,920/d | **active**, 1 RPM limiter |
+| **cloudflare** | **token rejected** | — | — | billable | 0 | — | blocked |
+| **mistral** | OK | paid path | — | — | 0 | — | blocked (no free API) |
+| **cohere** | OK (trial) | trial | — | — | 0 | — | blocked (evaluation only) |
+| cerebras | — | — | — | — | 0 | — | blocked |
+| llm7 | — | — | — | — | 0 | — | blocked (paid aggregator) |
+| sambanova / nvidia / huggingface / zai | none | — | — | — | 0 | — | no credentials |
+
+## Groq — verified free
+
+Operator-verified in the console: **Personal / Default Project / Free / $0**.
+Per-model limits are `user_verified_console` and enforced by the quota engine
+(RPM and RPD at reserve time, TPM/TPD accounted as estimated until provider
+headers arrive — Groq does send `x-ratelimit-*`, which is now captured).
+
+| Model | RPM | RPD | TPM | TPD | Capabilities |
 | --- | --- | --- | --- | --- | --- |
-| `nvidia/nemotron-3.5-lightning:free` | openrouter | 1,000,000 | yes | no | auto, reasoning, fast, long-context |
-| `nvidia/nemotron-3.5-super-vl:free` | openrouter | 1,000,000 | yes | **yes** | auto, vision, long-context |
-| `recursive/flint-v1.0:free` | openrouter | 262,144 | yes | no | auto, code, long-context |
-| `liquid/lfm-3-1.7b:free` | openrouter | 262,144 | yes | no | auto, fast, long-context |
-| `gemini-2.5-flash-lite` | gemini | 1,048,576 | yes | no | auto, fast, long-context |
-| `openai` (gpt-oss-20b) | pollinations | — | yes | no | auto, code, reasoning, fast |
+| openai/gpt-oss-120b | 30 | 1000 | 8000 | 200000 | auto, code, reasoning, long-context, json, tools |
+| openai/gpt-oss-20b | 30 | 1000 | 8000 | 200000 | auto, code, fast, long-context, json, tools |
+| qwen/qwen3.8-27b | 30 | 1000 | 8000 | 200000 | auto, code, fast, long-context, vision, json, tools |
+| allam-2-7b | 30 | 7000 | 6000 | 500000 | auto, fast |
+| whisper-large-v3 | 20 | 2000 | — | — | stt (7200 s/h, 28800 s/d) |
+| whisper-large-v3-turbo | 20 | 2000 | — | — | stt (7200 s/h, 28800 s/d) |
+| gpt-oss-safeguard-20b | 3 | 1000 | 2000 | 200000 | safety only |
+| llama-prompt-guard-2-22m / -86m | 30 | 14400 | 15000 | 500000 | safety only |
 
-Aliases: all six exist — `hydra-auto`, `hydra-code`, `hydra-reasoning`,
-`hydra-fast`, `hydra-long-context`, `hydra-vision` (vision only from OpenRouter VL).
+Smoke tests (2026-11-25, through the gateway): gpt-oss-120b 111 tok, gpt-oss-20b
+113 tok, qwen 17 tok, allam 13 tok — all HTTP 200, `zero_cost: true`.
+Safety models are reachable **only by exact id**, never by alias.
 
-## Why Groq is not routable
+Note: gpt-oss-safeguard has a 2000 TPM ceiling. A request without `max_tokens`
+made Groq return **413 request too large** — that is a model-scoped failure and no
+longer cools the whole provider (see error classification below).
 
-This is the trap the project exists to avoid. A working key is **not** proof of
-free inference:
+## Gemini — verified free
 
-- `GET /models` on Groq returns `pricing.prompt = 0.00000015` and
-  `pricing.completion = 0.0000006` for `gpt-oss-120b`, i.e. $0.15 / $0.60 per 1M.
-- Live responses carry `x-ratelimit-limit-requests: 1000` and
-  `x-ratelimit-limit-tokens: 8000`, which look like free-tier limits.
-- The API exposes no plan or billing status, so free-tier membership cannot be
-  proven from outside the console.
+Console: **Gemini Project / Free tier / billing not set up**. Limits are
+per-model console values; input TPM only (output tokens are not covered by the
+published input TPM), reset daily per Google docs (midnight Pacific).
 
-Therefore Groq is `FREE_UNVERIFIED`: the integration is complete and its models
-are listed with their real list prices (which keeps them non-routable by
-construction). To activate it, confirm in the Groq console that the account has
-no billing and is on the free tier, then change `status` to `FREE_VERIFIED` and
-set the prices to `0.0` — only if that is truly the case.
+| Model | RPM | Input TPM | RPD | Role |
+| --- | --- | --- | --- | --- |
+| gemini-3.5-flash-lite | 15 | 250000 | 500 | primary high-volume route |
+| gemini-2.5-flash-lite | 10 | 250000 | 20 | low-volume fallback |
+| gemini-3.8-flash | 5 | 250000 | 20 | scarce strong model, reserved for hard tasks |
 
-## Why Mistral and Cohere stay blocked
+`gemini-3.8-flash` returned 503 (high demand) during smoke and is now in
+model-level cooldown; the router falls back to other providers.
+`gemini-2.5-flash` is retired for new accounts (404) and is not registered.
+`Genie 4` has zero quota and is not registered.
 
-Both keys authenticate and enumerate dozens of models. Authentication says
-nothing about billing. Per the operator's Phase 2 directive Mistral no longer
-includes API access in its free mode, and Cohere trial keys are evaluation-only.
-Routing either would violate the zero-cost policy, so both remain `PAID_BLOCKED`
-with the working credentials still stored (no data lost).
+## Cloudflare — blocked with a precise reason
 
-## Cloudflare: what is missing
+- Account ID `d2c24d4f…` is persisted in `/opt/hydra/.env`.
+- The stored token returns **401 / 403** (`error 10000 Authentication error`,
+  `error 9109 Invalid access token`) for both the account endpoint and Workers AI
+  model search. Permissions or the token itself are wrong.
+- `/ai/usage` returns **404**, so there is no account-level usage API to enforce
+  a neuron ceiling.
+- Free daily neurons are account-wide and overage is **billable**.
 
-The API token is stored and was verified as present. Model discovery cannot even
-be attempted because the base URL needs the account id:
+Zero-cost operation cannot be enforced → it stays blocked. To unblock: create a
+token with *Workers AI: Read* + *Account: Read* for that account, then re-run
+`docker compose exec -T api python /app/scripts/phase4_inventory.py`, and only if
+usage can be measured should routing be enabled.
 
-```
-https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1
-```
+## Capacity (honest arithmetic)
 
-Set `CLOUDFLARE_ACCOUNT_ID` in `/opt/hydra/.env` (from the Cloudflare dashboard
-URL or `wrangler whoami`) and restart the api. Even then, routing stays blocked
-because the free daily "neurons" allowance is account-wide and overage is
-billable.
-
-## Quota reality
-
-| Provider | Source | Confidence |
+| Bucket | Value | Status |
 | --- | --- | --- |
-| pollinations | derived: 86400 / 45 s = **1920 req/day** | estimated |
-| openrouter | no quota headers returned | unknown |
-| gemini | Google no longer publishes per-model numbers (AI Studio only) | unknown |
+| Console per-model request sum | 10,540 / day | user-verified values, **theoretical** sum |
+| Console per-model token sum | 1,100,000 / day | theoretical |
+| Verified aggregate | **null** | independence never proven (we did not exhaust quotas) |
+| Speech-to-text | 57,600 audio-seconds / day | console values (2 Whisper models) |
+| Cloudflare neurons | null | blocked |
+| Monthly projection | 316,200 req | theoretical = daily × 30 |
 
-Groq does return headers, but it is not routable, so those numbers are deliberately
-not used for capacity. The dashboard never sums models inside one provider, and
-excludes unknown providers from the aggregate instead of guessing.
+The dashboard and `/v1/usage` report `verified_model_rpd_sum` and
+`theoretical_daily_requests` separately from `aggregate_daily_requests`, which
+stays `null` until sharing is verified. Models inside one provider are never
+summed as independent capacity in the "verified" bucket.
 
-## Runbook: activate a key that already authenticates
+## Error classification (new in Phase 4)
+
+| Signal | Scope |
+| --- | --- |
+| 401 / 402 / 403 | provider cooldown (auth, billing, plan) |
+| 429 | provider **and** model cooldown |
+| 400 / 404 / 413 / 422 / 5xx / timeout | model cooldown only |
+
+This is why a 413 on one Groq model no longer disables the other eight.
+
+## Runbook
 
 ```bash
-cd /opt/hydra
+docker compose exec -T api python /app/scripts/phase4_inventory.py   # ids + permissions
 docker compose exec -T api python /app/scripts/probe_providers.py    # auth + model discovery
-docker compose exec -T api python /app/scripts/inventory_models.py   # candidate list
 docker compose exec -T api python /app/scripts/smoke_models.py       # one real request per candidate
+bash scripts/acceptance.sh                                           # 23 live checks
 ```
 
-Then edit `registry/providers.yaml`: set `status: FREE_VERIFIED`, record
-`verified_at`, add the model with `pricing_*_per_1m: 0.0`, then restart the api
-(or POST `/admin/api/registry/reload` with a dashboard session).
-
-Scripts never print credentials — only presence, length, HTTP status and models.
+Scripts print presence/length/status/model ids only — never a credential.
