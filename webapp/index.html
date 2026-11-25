@@ -40,6 +40,35 @@
   </div>
 
   <div class="shell hidden" id="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sb-head">
+        <div class="brand"><div class="brand-dot" id="net-dot2"></div><span class="sb-brand">HYDRA</span></div>
+        <button class="icon-btn" id="sb-collapse" title="Zwiń">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6h16M4 12h10M4 18h16"/></svg>
+        </button>
+      </div>
+      <button class="sb-new" data-action="new-chat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="width:16px;height:16px"><path d="M12 5v14M5 12h14"/></svg>
+        <span>Nowa rozmowa</span>
+      </button>
+      <div class="sb-scroll" id="sb-scroll">
+        <div class="sb-label" id="sb-pinned-label" style="display:none">Przypięte</div>
+        <div id="sb-pinned"></div>
+        <div class="sb-label">Ostatnie</div>
+        <div id="sb-recent"></div>
+        <div class="sb-label">Nawigacja</div>
+        <button class="sb-item" data-view="tasks">Zadania</button>
+        <button class="sb-item" data-view="limits">Limity i modele</button>
+        <button class="sb-item" data-view="memory">Pamięć</button>
+        <button class="sb-item" data-view="settings">Ustawienia</button>
+      </div>
+      <div class="sb-foot">
+        <span class="row-sub" id="sb-user">—</span>
+        <button class="icon-btn" data-action="logout" title="Wyloguj">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M15 12H4m0 0 3-3m-3 3 3 3M14 5h5a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-5"/></svg>
+        </button>
+      </div>
+    </aside>
     <nav class="tabbar" id="tabbar">
       <div class="brand-mini" style="display:grid;place-items:center">
         <div class="brand-dot" id="net-dot"></div>

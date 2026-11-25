@@ -849,3 +849,74 @@ renderMemory = async function () {
     }
   } catch { /* ignore */ }
 };
+
+/* ================= Phase 5.3: desktop sidebar ================= */
+
+async function loadSidebar() {
+  try {
+    const data = await api("/assistant/api/conversations?limit=40");
+    const items = (c) => `<button class="sb-item${state.conversation && state.conversation.id === c.id ? " active" : ""}" data-open="${c.id}" title="${esc(c.title)}">${esc(c.title)}</button>`;
+    const pinned = data.conversations.filter((c) => c.pinned);
+    const recent = data.conversations.filter((c) => !c.pinned);
+    const pl = document.getElementById("sb-pinned-label");
+    if (pl) pl.style.display = pinned.length ? "block" : "none";
+    const pe = document.getElementById("sb-pinned");
+    if (pe) pe.innerHTML = pinned.map(items).join("");
+    const re = document.getElementById("sb-recent");
+    if (re) re.innerHTML = recent.slice(0, 14).map(items).join("") || '<div class="row-sub" style="padding:6px 10px">Brak rozmów</div>';
+    const b = state.bootstrap;
+    const u = document.getElementById("sb-user");
+    if (u && b) u.textContent = `${b.user.username}${b.user.role === "admin" ? " · admin" : ""}`;
+  } catch { /* offline */ }
+}
+
+document.addEventListener("click", (e) => {
+  const collapse = e.target.closest("#sb-collapse");
+  if (collapse) {
+    const sb = document.getElementById("sidebar");
+    sb.classList.toggle("collapsed");
+    try { localStorage.setItem("hydra_sb", sb.classList.contains("collapsed") ? "1" : "0"); } catch {}
+    return;
+  }
+  const nav = e.target.closest(".sb-item[data-view]");
+  if (nav) { setView(nav.dataset.view); return; }
+});
+
+try {
+  if (localStorage.getItem("hydra_sb") === "1") document.getElementById("sidebar")?.classList.add("collapsed");
+} catch {}
+
+const _origSetView = setView;
+setView = function (view) {
+  _origSetView(view);
+  if (window.innerWidth >= 900) loadSidebar();
+};
+const _origOpen = openConversation;
+openConversation = async function (id) {
+  await _origOpen(id);
+  if (window.innerWidth >= 900) loadSidebar();
+};
+const _origNew = newConversation;
+newConversation = async function () {
+  await _origNew();
+  if (window.innerWidth >= 900) loadSidebar();
+};
+
+/* Enter sends, Shift+Enter newline — on every layout */
+$("#input")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    if (!state.streaming) send();
+  }
+});
+
+/* keep composer above the virtual keyboard */
+if (window.visualViewport) {
+  const fit = () => {
+    const vv = window.visualViewport;
+    document.documentElement.style.setProperty("--kb", `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`);
+  };
+  window.visualViewport.addEventListener("resize", fit);
+  window.visualViewport.addEventListener("scroll", fit);
+  fit();
+}

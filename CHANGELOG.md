@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 2026-11-25 — Phase 5.3: Obsidian product experience (frontend only)
+
+- Desktop shell: collapsible 288px sidebar with pinned and recent conversations,
+  navigation, user identity and logout; state persisted in localStorage.
+- Typography raised to 16px with 1.72 line height in messages; content column
+  capped at 780px (840px on very wide screens) and centred.
+- Composer: Enter sends on every layout, Shift+Enter inserts a newline, stop
+  button during streaming, model selector under the composer.
+- Messages render Markdown with code blocks; copy/regenerate remain per message
+  and the actual provider/model is shown in muted type.
+- Mobile: full-height `100dvh` shell, safe-area padding, dynamic viewport
+  keyboard offset (`--kb`) and no horizontal overflow.
+- Screenshots regenerated: desktop 1440 (home, chat, memory, tasks) and mobile
+  390 (home, chat, memory) in `screenshots/`.
+- The temporary `webapp/qa.html` used to obtain authenticated screenshots was
+  deleted after capture; no QA login route exists on the server.
 ## 2026-11-25 — Phase 5.2: local semantic memory
 
 - **Local embeddings** with `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`

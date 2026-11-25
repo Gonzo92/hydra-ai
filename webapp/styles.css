@@ -29,8 +29,8 @@ html, body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 15px;
-  line-height: 1.5;
+  font-size: 16px;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior-y: none;
 }
@@ -128,7 +128,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .messages { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 20px 8px; scroll-behavior: smooth; }
 .msg { max-width: 720px; margin: 0 auto 20px; display: flex; flex-direction: column; gap: 8px; }
 .msg .who { font-family: var(--mono); font-size: 9.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
-.msg .body { font-size: 15px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
+.msg .body { font-size: 16px; line-height: 1.72; white-space: pre-wrap; word-break: break-word; }
 .msg.user .body { color: var(--text); }
 .msg.assistant .body { color: #d8dce0; }
 .msg.tool .body { font-family: var(--mono); font-size: 11.5px; color: var(--dim); white-space: pre-wrap; }
@@ -222,6 +222,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* ---------- desktop ---------- */
 @media (min-width: 900px) {
+  body { font-size: 16px; }
   .shell { flex-direction: row; }
   .tabbar {
     order: -1; flex-direction: column; justify-content: flex-start; gap: 10px;
@@ -273,3 +274,66 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sheet-card .actions { justify-content: stretch; }
 .sheet-card .actions .pill { flex: 1; justify-content: center; }
 .hidden { display: none !important; }
+
+/* ================= Phase 5.3: desktop shell polish ================= */
+.sidebar {
+  display: none;
+  flex-direction: column;
+  width: 288px;
+  flex: 0 0 auto;
+  border-right: 1px solid var(--line-soft);
+  padding: 26px 18px;
+  gap: 14px;
+  overflow: hidden;
+  transition: width .25s ease, padding .25s ease;
+}
+.sidebar .sb-head { display: flex; align-items: center; justify-content: space-between; }
+.sidebar .sb-brand { font-size: 12px; letter-spacing: .34em; }
+.sidebar .sb-new {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: 999px;
+  font-size: 14px; color: var(--text);
+}
+.sidebar .sb-new:hover { border-color: #2c3239; background: var(--surface); }
+.sidebar .sb-scroll { overflow-y: auto; min-height: 0; flex: 1; }
+.sidebar .sb-label {
+  font-family: var(--mono); font-size: 9.5px; letter-spacing: .18em;
+  text-transform: uppercase; color: var(--dim); margin: 18px 0 8px;
+}
+.sidebar .sb-item {
+  display: block; padding: 9px 10px; border-radius: 10px;
+  font-size: 13.5px; color: var(--muted); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.sidebar .sb-item:hover { background: rgba(255,255,255,.03); color: var(--text); }
+.sidebar .sb-item.active { background: var(--surface); color: var(--text); }
+.sidebar .sb-foot { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.sidebar.collapsed { width: 76px; padding: 26px 12px; }
+.sidebar.collapsed .sb-scroll,
+.sidebar.collapsed .sb-brand,
+.sidebar.collapsed .sb-new span { display: none; }
+.sidebar.collapsed .sb-new { justify-content: center; padding: 12px; }
+
+@media (min-width: 900px) {
+  .sidebar { display: flex; }
+  .tabbar { display: none; }
+  .shell { min-height: 100dvh; }
+  main { max-width: none; }
+  .chat-head { padding: 16px 40px 14px; }
+  .messages { padding: 26px 40px 12px; }
+  .msg { max-width: 780px; margin-left: auto; margin-right: auto; }
+  .msg .who { font-size: 10px; letter-spacing: .18em; }
+  .composer { padding: 14px 40px calc(18px + var(--safe-bottom)); }
+  .composer-inner { max-width: 780px; border-radius: 26px; }
+  .model-row { max-width: 780px; }
+  .scroll { padding-left: 40px; padding-right: 40px; }
+  .view#view-home .home { padding-top: 40px; }
+  .home .greeting { font-size: 40px; }
+  .home .sub { font-size: 15px; }
+  .sphere { width: 320px; }
+  .chat-title { font-size: 15px; }
+  .send { width: 40px; height: 40px; }
+}
+@media (min-width: 1600px) {
+  .msg, .composer-inner, .model-row { max-width: 840px; }
+}
