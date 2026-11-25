@@ -282,3 +282,21 @@
   narrowed to registry images.
 - Kernel exposes no memory cgroup controller, so `mem_limit` was removed rather
   than leaving silently-ignored limits in the compose file.
+
+## 2026-11-25 22:16 — final post-reboot checkpoint
+
+Power supply replaced with an independent unit. Full clean-boot verification:
+
+- systemd: kernel 1.66 s + userspace 11.24 s, `multi-user.target`, uptime 89 s.
+- `tailscaled` enabled/active, node `hydra` online, MagicDNS `hydra.taild490a1.ts.net`.
+- Docker enabled; 6/6 containers running with `restarts=0` and `unless-stopped`.
+- LAN: `/health` 200, `/app/` 200, TLS 8443 200.
+- Tailnet (tested from ASUS): `/app/`, `app.js`, `sw.js` 200; `/assistant/api/bootstrap`
+  401 anonymous; login + session 200; SSE `done` frame reported
+  `provider=groq, model=openai/gpt-oss-120b, tokens=278`; `/v1/models`,
+  `/dashboard/`, `/health` all 404 (not exposed).
+- Data intact: users=4, conversations=18, messages=93, active memories=24,
+  tasks=13, devices=18; embeddings present locally.
+- No under-voltage entries in the journal; SoC 40 °C; RAM 4.1/7.9 GB; disk 49%.
+- Backup timer enabled and active; 4 encrypted backups on disk.
+- PKP PLK key preserved; state remains PENDING_ACTIVATION.

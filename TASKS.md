@@ -110,3 +110,10 @@
 - [ ] Upgrade Postgres 16 → 17 before n8n drops compatibility support.
 - [ ] Build the controlled benchmark suite (deterministic dataset, manual runs).
 - [ ] Optional: join the tailnet; migrate SD → NVMe.
+
+## Final checkpoint
+
+- [x] Independent power, clean boot verified end to end
+- [x] Six containers auto-started, LAN + tailnet HTTPS verified, data intact
+- [ ] PKP PLK key activation (external, pending)
+- [ ] Native Android APK (Kotlin + Compose) — tomorrow's priority
