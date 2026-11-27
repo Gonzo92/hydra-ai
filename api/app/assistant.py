@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Body, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 
-from . import auth, automations, devices, embeddings, media, notify, orchestrator, quota, reporting, sanitize, skills, web
+from . import auth, automations, devices, embeddings, media, notify, orchestrator, quota, reporting, sanitize, skills, stt, web
 from .db import db
 
 router = APIRouter(prefix="/assistant/api", tags=["assistant"])
@@ -722,9 +722,13 @@ GREETING_RE = re.compile(r"^\s*(cze[sś][cć]|hej|hello|hi|dzie[nń] dobry|dobry
                          re.IGNORECASE)
 
 
-def _stage(name: str, ms: float) -> bytes:
-    """One truthful progress frame: emitted only after the step has finished."""
-    return (f"data: {json.dumps({'type': 'stage', 'stage': name, 'ms': int(ms)}, ensure_ascii=False)}\n\n").encode()
+def _stage(name: str, ms: float, state: str = "done") -> bytes:
+    """One truthful progress frame.
+
+    `state=start` is emitted when work begins, `state=done` only after it
+    actually finished, so a client can show a live state without inventing one.
+    """
+    return (f"data: {json.dumps({'type': 'stage', 'stage': name, 'state': state, 'ms': int(ms)}, ensure_ascii=False)}\n\n").encode()
 
 
 def _ms_since(start: float) -> float:
@@ -983,6 +987,34 @@ async def fetch_media(media_id: str, request: Request):
     row = media.get(owner, media_id)
     return FileResponse(media.path_of(row), media_type=row["mime"],
                         headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.post("/stt")
+async def transcribe_audio(request: Request, file: UploadFile = File(...),
+                           language: str | None = None):
+    """Transcribe one recording. The audio is never written to disk."""
+    _uid(request)
+    raw = await file.read()
+    mime = (file.content_type or "audio/webm").split(";")[0].strip().lower()
+    try:
+        result = stt.transcribe(raw, mime, language)
+    except stt.SttError as exc:
+        raise HTTPException(status_code=_stt_status(exc.code),
+                            detail={"error": exc.code, "detail": exc.detail or None})
+    return {"ok": True, **result}
+
+
+def _stt_status(code: str) -> int:
+    return {"stt_unavailable": 503, "rate_limited": 429, "audio_too_large": 413,
+            "stt_credentials": 502, "empty_audio": 400,
+            "stt_network": 502, "stt_failed": 502,
+            "stt_invalid_response": 502}.get(code, 500)
+
+
+@router.get("/capabilities")
+async def capabilities(request: Request):
+    _uid(request)
+    return stt.capabilities()
 
 
 @router.get("/media")
@@ -1259,6 +1291,7 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
                 yield f"data: {json.dumps(done_payload(result), ensure_ascii=False)}\n\n".encode()
                 return
             alias, only = orchestrator.resolve_alias(model)
+            yield _stage("generating", 0, state="start")
             yield _stage("context", _context_ms)
             _t_route = time.perf_counter()
             prefer_fast = len(text) < 240 and priority != "background" and only is None

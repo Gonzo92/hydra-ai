@@ -58,12 +58,24 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.hydra.assistant.data.MessageDto
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.core.content.FileProvider
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.compose.ui.platform.LocalContext
+import net.hydra.assistant.voice.SpeechPlayer
+import net.hydra.assistant.voice.SpeechRecorder
+import java.io.File
 import net.hydra.assistant.data.MediaAttachmentDto
 import net.hydra.assistant.data.TaskCardDto
 import net.hydra.assistant.vm.AppViewModel
 
 @Composable
-fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun ChatScreen(vm: AppViewModel, onBack: () -> Unit, onOpenVoice: () -> Unit = {}) {
     var draft by remember { mutableStateOf("") }
     var modelMenu by remember { mutableStateOf(false) }
     var viewer by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -71,6 +83,23 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) vm.attachImage(context, uri) }
+
+    val recorder = remember { SpeechRecorder(context) }
+    val speaker = remember { SpeechPlayer(context) }
+    var recording by remember { mutableStateOf(false) }
+    var cameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = cameraUri
+        if (ok && uri != null) vm.attachImage(context, uri)
+    }
+    val micPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> if (granted) { recorder.start(); recording = true } }
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        speaker.init()
+        onDispose { speaker.shutdown(); recorder.cancel() }
+    }
     val listState = rememberLazyListState()
     val messages = vm.current?.messages.orEmpty()
     val total = messages.size + if (vm.streaming && vm.draftAssistant.isNotEmpty()) 1 else 0
@@ -110,6 +139,9 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            IconButton(onClick = onOpenVoice, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.GraphicEq, contentDescription = "Tryb głosowy", tint = Obsidian.Muted)
             }
             Box {
                 Box(
@@ -189,6 +221,9 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
             ) {
                 items(messages, key = { it.id }) { msg ->
                     MessageBubble(msg, selectedRoute = vm.lastProvider)
+                }
+                if (false) {
+                    item(key = "unused") { }
                 }
                 if (vm.streaming) {
                     item(key = "streaming") {
@@ -305,15 +340,52 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
                     .size(44.dp)
                     .clip(CircleShape)
                     .background(Obsidian.SurfaceHigh)
+                    .clickable(enabled = !vm.uploading) { picker.launch(PickMediaRequest) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Add, contentDescription = "Załącz zdjęcie", tint = Obsidian.Muted)
+            }
+            Spacer(Modifier.width(6.dp))
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Obsidian.SurfaceHigh)
                     .clickable(enabled = !vm.uploading) {
-                        picker.launch(PickMediaRequest)
+                        val file = File.createTempFile("hydra-cam-", ".jpg", context.cacheDir)
+                        val target = FileProvider.getUriForFile(
+                            context, "${context.packageName}.fileprovider", file)
+                        cameraUri = target
+                        camera.launch(target)
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    if (vm.uploading) "…" else "+",
-                    color = Obsidian.Muted,
-                    style = MaterialTheme.typography.headlineSmall,
+                Icon(Icons.Outlined.PhotoCamera, contentDescription = "Zrób zdjęcie", tint = Obsidian.Muted)
+            }
+            Spacer(Modifier.width(6.dp))
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (recording) Obsidian.Danger else Obsidian.SurfaceHigh)
+                    .clickable(enabled = !vm.transcribing) {
+                        if (recording) {
+                            recording = false
+                            val file = recorder.stop()
+                            if (file != null) vm.transcribeRecording(file, "pl") { draft = (draft + " " + it).trim() }
+                        } else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                                == PackageManager.PERMISSION_GRANTED) {
+                            recorder.start(); recording = true
+                        } else {
+                            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Mic,
+                    contentDescription = if (recording) "Zatrzymaj nagrywanie" else "Dyktuj",
+                    tint = if (recording) Obsidian.Bg else Obsidian.Muted,
                 )
             }
             Spacer(Modifier.width(8.dp))

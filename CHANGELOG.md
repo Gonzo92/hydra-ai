@@ -1,5 +1,62 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 10.2: native voice
+
+**P0 — completed the previous milestone**
+
+- Stage frames now carry `state: "start"` as well as the completed step, so the
+  client can show "working on it" without inventing progress.
+- Camera capture on Android through a FileProvider `cache-path` + `TakePicture`.
+- Media quotas enforced per owner (`HYDRA_MEDIA_QUOTA_BYTES` 200 MB,
+  `HYDRA_MEDIA_QUOTA_ITEMS` 500) with explicit 413 codes.
+- Retention job: media older than `HYDRA_MEDIA_RETENTION_DAYS` (90) is deleted
+  **only when no message references it** (`messages.meta -> attachments`), so
+  conversation history can never lose an image behind the user's back.
+- `GET /capabilities` reports what this instance can actually do.
+
+**P1 — speech to text**
+
+- `api/app/stt.py`: provider-independent `transcribe()`; today Groq
+  `whisper-large-v3-turbo`, Polish and English, audio processed in memory and
+  never written to disk.
+- `POST /assistant/api/stt` with explicit error codes (`stt_unavailable` 503,
+  `rate_limited` 429, `audio_too_large` 413, `stt_credentials` 502).
+- Android: microphone button in the composer, permission requested on demand,
+  recording state + duration, cancel, transcript inserted into the composer for
+  editing before sending, file deleted after transcription.
+
+**P2 — text to speech**
+
+- `SpeechPlayer`: Android system TTS, pl/en, speech rate 0.5–2.0, prefers the
+  installed engine, requests transient audio focus (music ducks, Bluetooth
+  routing follows the system), `stop()` for interruption.
+- Tool payloads, code fences and markdown markers are stripped before speaking.
+
+**P3/P4 — voice mode**
+
+- Dedicated screen: LISTEN → TRANSCRIBE → THINK → SPEAK → LISTEN, strictly
+  sequential so the microphone never hears our own speaker.
+- Real amplitude-driven orb, live transcript, last answer, mute, interrupt, end.
+- Uses the same conversation, memory, skills and automations as text chat.
+- Turn-taking uses amplitude + silence (1.2 s) with a 20 s cap; this is a
+  heuristic, not full duplex and not claimed as such.
+
+**P6 — image generation**
+
+- Capability registry exposes `image_generation.available = false` with the
+  reason. No verified zero-cost provider exists, so nothing is enabled.
+
+**Verification**
+
+- `POST /stt` live: HTTP 200, `whisper-large-v3-turbo`, `language=pl`,
+  381 ms on a synthetic clip; audio not persisted.
+- 66 unit tests, 13/13 personal context, 6/6 media.
+- APK `0.1.5` (versionCode 6), same signing key.
+
+**Not verified:** the voice loop on a physical device; turn-taking quality and
+TTS voices need a real phone.
+
+
 ## 2026-11-27 — Phase 10 (part 1): stages, media, vision
 
 **P0 — real processing states**

@@ -42,6 +42,15 @@ data class ConversationListDto(val conversations: List<ConversationDto> = emptyL
 
 
 @Serializable
+data class SttResultDto(
+    val text: String = "",
+    val provider: String? = null,
+    val model: String? = null,
+    val language: String? = null,
+    @SerialName("duration_ms") val durationMs: Int? = null,
+)
+
+@Serializable
 data class MediaAttachmentDto(
     val id: String = "",
     val mime: String = "",

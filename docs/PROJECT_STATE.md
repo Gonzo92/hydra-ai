@@ -147,6 +147,21 @@ n=20 samples are indicative, not a guarantee.
 
 Not implemented yet: image generation, STT, TTS, voice mode, camera capture.
 
+
+## Voice (Phase 10.2)
+
+| Check | Result |
+| --- | --- |
+| STT provider | Groq `whisper-large-v3-turbo`, pl/en, audio never persisted |
+| Live STT call | HTTP 200, `language=pl`, 381 ms (synthetic clip) |
+| TTS | Android system engine, pl/en, rate 0.5–2.0, audio focus |
+| Voice mode | turn-based LISTEN→TRANSCRIBE→THINK→SPEAK→LISTEN |
+| Image generation | capability `available=false` (no zero-cost provider) |
+| Media quotas | 200 MB / 500 items per owner, 90-day retention, referenced files kept |
+| APK | `0.1.5`, versionCode 6 |
+| Device validation | **NOT DONE** — requires a physical phone |
+
+
 ## Known limitations
 
 - **Git object corruption — repaired 2026-11-27.** Two loose objects in `.git`

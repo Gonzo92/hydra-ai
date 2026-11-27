@@ -236,6 +236,22 @@ class Api(private val store: SecureStore) {
             }
         }
 
+    suspend fun transcribe(bytes: ByteArray, mime: String, language: String?): SttResultDto =
+        withContext(Dispatchers.IO) {
+            val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+                .addFormDataPart("file", "speech.m4a", bytes.toRequestBody(mime.toMediaType()))
+                .build()
+            val suffix = if (language.isNullOrBlank()) "" else "?language=$language"
+            val request = Request.Builder()
+                .url(url("/assistant/api/stt$suffix"))
+                .post(body)
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw apiError(response)
+                json.decodeFromString<SttResultDto>(response.body?.string().orEmpty())
+            }
+        }
+
     suspend fun mediaBytes(mediaId: String): ByteArray = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url("/assistant/api/media/$mediaId")).get().build()
         client.newCall(request).execute().use { response ->

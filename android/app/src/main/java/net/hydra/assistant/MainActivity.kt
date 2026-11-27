@@ -30,6 +30,7 @@ import net.hydra.assistant.ui.HydraBottomBar
 import net.hydra.assistant.ui.HydraTheme
 import net.hydra.assistant.ui.Obsidian
 import net.hydra.assistant.ui.SettingsScreen
+import net.hydra.assistant.ui.VoiceModeScreen
 import net.hydra.assistant.ui.SplashScreen
 import net.hydra.assistant.vm.AppViewModel
 import net.hydra.assistant.vm.Phase
@@ -64,9 +65,11 @@ private fun HydraRoot(vm: AppViewModel = viewModel()) {
     var tab by remember { mutableStateOf(Tab.HOME) }
     var chatOpen by remember { mutableStateOf(false) }
     var adminOpen by remember { mutableStateOf(false) }
+    var voiceOpen by remember { mutableStateOf(false) }
 
     // Native back gesture / system back: leave the chat first, then return to
     // Home, and only then let Android close the activity.
+    BackHandler(enabled = voiceOpen) { voiceOpen = false }
     BackHandler(enabled = adminOpen) { adminOpen = false }
     BackHandler(enabled = chatOpen) { chatOpen = false }
     BackHandler(enabled = !chatOpen && tab != Tab.HOME) { tab = Tab.HOME }
@@ -79,8 +82,10 @@ private fun HydraRoot(vm: AppViewModel = viewModel()) {
         Phase.READY -> {
             if (adminOpen) {
                 AdminScreen(vm = vm, onBack = { adminOpen = false })
+            } else if (voiceOpen && vm.currentId != null) {
+                VoiceModeScreen(vm = vm, onClose = { voiceOpen = false })
             } else if (chatOpen && vm.currentId != null) {
-                ChatScreen(vm = vm, onBack = { chatOpen = false })
+                ChatScreen(vm = vm, onBack = { chatOpen = false }, onOpenVoice = { voiceOpen = true })
             } else {
                 Scaffold(
                     containerColor = Obsidian.Bg,

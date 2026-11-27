@@ -378,6 +378,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Uploads a recording, returns the transcript and deletes the file. */
+    fun transcribeRecording(file: java.io.File, language: String, onText: (String) -> Unit) {
+        viewModelScope.launch {
+            transcribing = true
+            message = null
+            try {
+                val bytes = file.readBytes()
+                val result = api.transcribe(bytes, "audio/mp4", language)
+                if (result.text.isBlank()) {
+                    message = "Nie rozpoznałem mowy. Spróbuj ponownie, bliżej mikrofonu."
+                } else {
+                    onText(result.text)
+                }
+            } catch (e: Exception) {
+                message = describe(e)
+            } finally {
+                transcribing = false
+                file.delete()
+            }
+        }
+    }
+
+    var transcribing by mutableStateOf(false)
+        private set
+
     fun clearAttachments() {
         pendingAttachments = emptyList()
     }

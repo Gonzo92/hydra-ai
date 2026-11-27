@@ -12,7 +12,7 @@ from datetime import datetime
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import assistant, auth, automations, crypto, embeddings, orchestrator, reporting, system, tasks
+from . import assistant, auth, automations, crypto, embeddings, media, orchestrator, reporting, system, tasks
 from .config import settings
 from .db import db
 from .registry import registry
@@ -71,6 +71,17 @@ async def lifespan(app: FastAPI):
         except Exception:  # noqa: BLE001
             pass
     asyncio.create_task(_warm_embeddings())
+
+    async def _media_retention():
+        # Once a day: drop old media that no conversation references any more.
+        await asyncio.sleep(600)
+        while True:
+            try:
+                await asyncio.to_thread(media.cleanup_expired)
+            except Exception:  # noqa: BLE001
+                pass
+            await asyncio.sleep(24 * 3600)
+    asyncio.create_task(_media_retention())
     automation_loop = asyncio.create_task(automations.scheduler_loop())
     try:
         yield
