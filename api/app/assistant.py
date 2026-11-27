@@ -1370,6 +1370,11 @@ async def onboarding(request: Request, response: Response, payload: dict = Body(
     secure = request.headers.get("x-forwarded-proto", "") == "https"
     label = (request.headers.get("user-agent") or "device")[:80]
 
+    bucket = "pair" if code else "onboard"
+    if devices.rate_limited(bucket, f"{devices.origin(request)}:{devices.client_ip(request)}"):
+        raise HTTPException(status_code=429, detail="rate_limited",
+                            headers={"Retry-After": "900"})
+
     if code:
         row = devices.redeem_pairing_code(code)
         if not row:

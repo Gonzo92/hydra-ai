@@ -106,50 +106,90 @@ def redeem_pairing_code(code: str) -> dict | None:
     code = (code or "").strip().upper()
     if not code:
         return None
-    row = db.fetch_one(
-        "SELECT * FROM pairing_codes WHERE code = %s AND used_at IS NULL AND expires_at > now()", (code,))
-    if not row:
-        return None
-    db.execute("UPDATE pairing_codes SET used_at = now() WHERE code = %s", (code,))
-    return row
+    # Atomic single use: two concurrent requests with the same code cannot both
+    # win, because the row is updated and returned in one statement.
+    return db.fetch_one(
+        "UPDATE pairing_codes SET used_at = now() "
+        "WHERE code = %s AND used_at IS NULL AND expires_at > now() "
+        "RETURNING code, owner_id, role, expires_at",
+        (code,),
+    )
 
 
 _TRUSTED_PROXY = os.getenv("HYDRA_PROXY_TOKEN", "")
 
+_ORIGINS = {"lan", "tailnet", "unknown"}
+
+
+def origin(request: Request) -> str:
+    """Which network did this request enter from?
+
+    Decided by nginx from the transport peer and forwarded as X-Hydra-Origin.
+    proxy_set_header overwrites any inbound value, so a client cannot choose it.
+    Anything that did not come through nginx is treated as the most restrictive
+    class.
+    """
+    value = (request.headers.get("x-hydra-origin") or "").strip().lower()
+    if value in _ORIGINS and _proxy_trusted(request):
+        return value
+    peer = request.client.host if request.client else ""
+    try:
+        import ipaddress
+        ip = ipaddress.ip_address(peer)
+    except Exception:  # noqa: BLE001
+        return "unknown"
+    if ip.is_loopback or ip in ipaddress.ip_network("100.64.0.0/10"):
+        return "tailnet"
+    if ip in ipaddress.ip_network("172.16.0.0/12"):
+        # Docker bridge: we are behind (or talking to) the proxy, not a LAN peer.
+        return "unknown"
+    if ip.is_private:
+        return "lan"
+    return "unknown"
+
+
+def _proxy_trusted(request: Request) -> bool:
+    """Only trust proxy headers when the caller proves it came through our nginx."""
+    if not _TRUSTED_PROXY:
+        return False
+    return request.headers.get("x-hydra-proxy", "") == _TRUSTED_PROXY
+
 
 def client_ip(request: Request) -> str:
-    """Only trust X-Real-IP when the caller proves it came through our nginx."""
+    """Real client IP, but only after the proxy proved itself."""
     peer = request.client.host if request.client else ""
-    if _TRUSTED_PROXY and request.headers.get("x-hydra-proxy", "") == _TRUSTED_PROXY:
+    if _proxy_trusted(request):
         forwarded = (request.headers.get("x-real-ip") or peer).split(",")[0].strip()
         return forwarded or peer
     return peer
 
 
 def enrollment_allowed(request: Request) -> bool:
-    """Onboarding without a code is limited to private networks (LAN / tailnet)."""
+    """Code-less onboarding is limited to the household LAN.
+
+    The tailnet is not a household LAN: every tailnet request needs a pairing
+    code, regardless of the source address. This holds even when a tailnet
+    client forges X-Forwarded-For, because the class comes from the transport
+    peer that tailscale serve used (loopback) and not from the header.
+    """
     if os.getenv("HYDRA_ONBOARD_LAN", "true").strip().lower() not in {"1", "true", "yes", "on"}:
+        return False
+    if origin(request) != "lan":
         return False
     try:
         import ipaddress
         ip = ipaddress.ip_address(client_ip(request))
     except Exception:  # noqa: BLE001
         return False
-    if ip in ipaddress.ip_network("100.64.0.0/10"):
-        # Tailscale CGNAT is not a household LAN: onboarding there needs a code.
-        return False
     if ip.is_loopback:
-        # tailscale serve connects to nginx from loopback; loopback is never a
-        # household LAN, so onboarding there always requires a pairing code.
         return False
-    if not ip.is_private:
+    # CGNAT is the tailnet, never a household LAN.
+    if ip in ipaddress.ip_network("100.64.0.0/10"):
         return False
-    # Docker bridge ranges are never a user household network.
-    for net in ("172.16.0.0/12", "10.0.0.0/8"):
-        if ip in ipaddress.ip_network(net) and not ip.is_loopback:
-            # allow only if the proxy header was validated (handled above by client_ip)
-            return _TRUSTED_PROXY != "" and request.headers.get("x-hydra-proxy", "") == _TRUSTED_PROXY
-    return True
+    # Docker bridge ranges are infrastructure, not a user network.
+    if ip in ipaddress.ip_network("172.18.0.0/16"):
+        return False
+    return ip.is_private
 
 
 # ------------------------------------------------------------------ rate limits
