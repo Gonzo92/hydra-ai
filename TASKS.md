@@ -1,3 +1,26 @@
+## Pending — voice barge-in (Phase 10.5, operator decision 2026-11-27)
+
+Parked on purpose, not forgotten. Do not re-run the same experiments.
+
+Measured on the SM-S952B:
+
+- `AcousticEchoCanceler` and `NoiseSuppressor` are available and engage, but with
+  `VOICE_COMMUNICATION` the capture collapses to peak 4-83 of 32767 (~-52 dBFS):
+  the microphone is effectively muted, so interruption never fires.
+- With `VOICE_RECOGNITION` levels are usable (rms 55-439, peak 114-1301), but a
+  local energy VAD fires on ambient noise before the user speaks, so the captured
+  window lands on silence and recognition regresses.
+
+Current state: validated 0.1.8 pipeline restored (MediaRecorder per turn,
+streaming TTS, deterministic skills), experimental AudioEngine removed, the
+automatic-interruption switch disabled and explained in the UI. Manual "Przerwij"
+is the supported path.
+
+If resumed, the only promising route is WebRTC APM (AEC3) over a raw
+`UNPROCESSED`/`VOICE_RECOGNITION` stream processed locally, with a CPU/battery
+benchmark on the device BEFORE claiming it works. Do not enable AEC on the vendor
+effect chain again without re-measuring the capture level.
+
 ## Done — Phase 5.1
 
 - [x] Multi-user accounts (admin/user) with argon2, no public registration
