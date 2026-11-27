@@ -2,10 +2,12 @@ package net.hydra.assistant.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -87,12 +89,18 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SectionLabel("Ostatnie")
-            Text(
-                "Wszystkie",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Obsidian.Muted,
-                modifier = Modifier.clickable { onOpenChats() },
-            )
+            Box(
+                Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .clickable { onOpenChats() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "Wszystkie",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Obsidian.Muted,
+                )
+            }
         }
         val recent = vm.conversations.take(4)
         if (recent.isEmpty()) {

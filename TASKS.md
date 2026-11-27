@@ -40,6 +40,23 @@
 - [ ] Railway skill go-live once PKP PLK activates the key
 - [ ] n8n owner account, then deliberate workflow activation
 
+## Done — Phase 8.1.1 (physical-device hotfix)
+
+- [x] Single inset owner (`safeDrawing` at the root, `Scaffold` insets zeroed);
+      toolbar no longer under the status bar, no double nav-bar padding
+- [x] 48 dp touch targets for back, send, model chip, bottom bar and list actions
+- [x] Native back gesture walks chat → Home → exit instead of closing the app
+- [x] Model identity taken from routing metadata (`alias → provider · model`),
+      prompt forbids self-identification, vendor claims flagged in the UI
+- [x] Internal tool rows excluded from history/export/context (12 historical
+      rows verified hidden); tool JSON stripped unless the user asked for JSON
+- [x] Task UUIDs rewritten as „title”; task cards with status and actions
+- [x] Failed tools no longer report success; honest failure line appended
+- [x] Contrast, composer height and message spacing refined
+- [x] Version 0.1.1 (versionCode 2), same id and signing key
+- [x] 40 backend tests pass (29 + 11 sanitizer tests)
+- [ ] Operator confirms 0.1.1 on the physical device
+
       or run a small ONNX model, then benchmark Polish/English retrieval. This is
       the single biggest remaining gap and it needs a maintenance window.
 - [ ] LLM-assisted extraction (opt-in per user) once quota headroom is proven.

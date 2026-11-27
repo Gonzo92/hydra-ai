@@ -1,5 +1,53 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 8.1.1: physical-device hotfix
+
+Reported after installing 0.1.0 on a Samsung device.
+
+**P0 — insets and system navigation**
+
+- One inset owner: the activity root applies `WindowInsets.safeDrawing`, and
+  `Scaffold` runs with `contentWindowInsets = 0`. Per-screen `imePadding` /
+  `navigationBarsPadding` were removed, which is what double-padded some
+  screens and pushed the chat toolbar under the status bar.
+- All primary controls are at least 48 dp: back, send, model chip, bottom-bar
+  items, list actions and dialog dismissals.
+- `BackHandler`: system back / gesture leaves the chat, then returns to Home,
+  then exits — instead of closing the app from a conversation.
+
+**P1 — model identity**
+
+- System prompt now forbids self-identifying as a model or vendor and points to
+  the routing metadata.
+- The chat toolbar shows `alias → provider · model` from runtime metadata, and
+  every assistant bubble is labelled `odpowiedział: provider · model`.
+- When the answer text contains a vendor claim ("I am GPT-4", "jestem Claude"),
+  the backend flags `identity_claim` and the client shows a notice that the
+  claim is not authoritative.
+
+**P1 — internal tool traffic**
+
+- `role='tool'` / `kind='tool'` rows are excluded from conversation history,
+  conversation export and the LLM context. Verified against the 12 rows that
+  already existed in production.
+- Tool-call JSON is stripped from visible content unless the user explicitly
+  asked for JSON (`json` / fenced output).
+- Task UUIDs are rewritten as „title” in both stored history and new answers.
+- A tool that returns `ok:false` is no longer wrapped in `ok:true`; a success
+  claim that contradicts a failed `create_task` is replaced with the real error,
+  and other failures are appended as an honest line.
+- New `tasks` field in the `done` event renders a card (title, status,
+  „Odśwież”, „Anuluj”) instead of a raw identifier.
+
+**P2 — polish**
+
+- Secondary text contrast raised (`#5E656C` → `#7C858E`, muted `#8A9199` →
+  `#A8B0B8`), composer fixed to 52 dp minimum with 4-line growth, message
+  spacing 16 dp, assistant metadata 8 dp below the text.
+
+- Version `0.1.1` (versionCode 2), same application id and debug signing key.
+- Backend regressions: 40 unit tests pass (29 + 11 sanitizer tests).
+
 ## 2026-11-27 — Phase 8.1: native Android client
 
 - Added `android/`: Kotlin 2.0.21 + Jetpack Compose (Material 3) client in the

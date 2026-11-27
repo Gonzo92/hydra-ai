@@ -2,14 +2,17 @@ package net.hydra.assistant
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +38,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             HydraTheme {
-                Box(Modifier.fillMaxSize()) {
+                // A single source of truth for system insets: status bar, cutout,
+                // navigation bar and IME. Screens below never add bar padding of
+                // their own, which is what caused the toolbar to slide under the
+                // clock and the back button to become untappable.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Obsidian.Bg)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                ) {
                     HydraRoot()
                 }
             }
@@ -50,6 +62,11 @@ private fun HydraRoot(vm: AppViewModel = viewModel()) {
     var tab by remember { mutableStateOf(Tab.HOME) }
     var chatOpen by remember { mutableStateOf(false) }
 
+    // Native back gesture / system back: leave the chat first, then return to
+    // Home, and only then let Android close the activity.
+    BackHandler(enabled = chatOpen) { chatOpen = false }
+    BackHandler(enabled = !chatOpen && tab != Tab.HOME) { tab = Tab.HOME }
+
     when (vm.phase) {
         Phase.BOOTING -> SplashScreen()
         Phase.NO_SERVER -> ConnectScreen(vm)
@@ -61,6 +78,9 @@ private fun HydraRoot(vm: AppViewModel = viewModel()) {
             } else {
                 Scaffold(
                     containerColor = Obsidian.Bg,
+                    // Insets are already applied at the root; letting Scaffold
+                    // add systemBars again would double the padding.
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     bottomBar = {
                         HydraBottomBar(
                             tab = tab,
@@ -98,9 +118,4 @@ private fun HydraRoot(vm: AppViewModel = viewModel()) {
             }
         }
     }
-}
-
-@Composable
-private fun ChatShellFallback(vm: AppViewModel) {
-    SettingsScreen(vm)
 }

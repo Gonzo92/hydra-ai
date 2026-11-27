@@ -10,10 +10,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -39,7 +40,6 @@ fun HydraBottomBar(tab: Tab, onSelect: (Tab) -> Unit, onNewChat: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .background(Obsidian.Bg)
-                .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -48,7 +48,7 @@ fun HydraBottomBar(tab: Tab, onSelect: (Tab) -> Unit, onNewChat: () -> Unit) {
             BarItem("Czaty", Icons.Outlined.ChatBubbleOutline, tab == Tab.CHATS) { onSelect(Tab.CHATS) }
             Box(
                 Modifier
-                    .size(46.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(Obsidian.Text)
                     .clickable { onNewChat() },
@@ -65,22 +65,24 @@ fun HydraBottomBar(tab: Tab, onSelect: (Tab) -> Unit, onNewChat: () -> Unit) {
 private fun BarItem(label: String, icon: ImageVector, active: Boolean, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
         modifier = Modifier
-            .clip(CircleShape)
+            .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Icon(
             icon,
             contentDescription = label,
-            tint = if (active) Obsidian.Text else Obsidian.Dim,
+            tint = if (active) Obsidian.Text else Obsidian.Muted,
             modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.height(3.dp))
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (active) Obsidian.Text else Obsidian.Dim,
+            color = if (active) Obsidian.Text else Obsidian.Muted,
         )
     }
 }

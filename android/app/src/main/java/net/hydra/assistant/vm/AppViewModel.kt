@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import net.hydra.assistant.data.Api
 import net.hydra.assistant.data.ApiException
 import net.hydra.assistant.data.BootstrapDto
@@ -21,6 +23,7 @@ import net.hydra.assistant.data.OnboardingStatusDto
 import net.hydra.assistant.data.RailwayDto
 import net.hydra.assistant.data.SecureStore
 import net.hydra.assistant.data.SseEvent
+import net.hydra.assistant.data.TaskCardDto
 
 enum class Phase { BOOTING, NO_SERVER, NEEDS_ONBOARDING, READY, ERROR }
 
@@ -59,7 +62,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var draftAssistant by mutableStateOf("")
         private set
+    /** Verified routing metadata of the last answer: provider + concrete model. */
     var lastProvider by mutableStateOf<String?>(null)
+        private set
+    /** True when the model claimed a vendor identity that we cannot verify. */
+    var identityClaim by mutableStateOf(false)
+        private set
+    var taskCards by mutableStateOf<List<TaskCardDto>>(emptyList())
         private set
 
     var railway by mutableStateOf<RailwayDto?>(null)
@@ -210,10 +219,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         currentId = id
         draftAssistant = ""
         lastProvider = null
+        identityClaim = false
+        taskCards = emptyList()
         viewModelScope.launch {
             try {
                 val detail = api.conversation(id)
-                current = detail
+                // Defensive: the API already hides internal tool rows, but a
+                // cached response or an older build must not leak them either.
+                val visible = detail.messages.filter { it.role != "tool" && it.kind != "tool" }
+                current = detail.copy(messages = visible)
                 detail.conversation.model?.let { if (it.isNotBlank()) selectedModel = it }
             } catch (e: Exception) {
                 message = describe(e)
@@ -233,6 +247,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         draftAssistant = ""
         streaming = true
         message = null
+        identityClaim = false
+        taskCards = emptyList()
 
         streamJob = viewModelScope.launch {
             try {
@@ -241,8 +257,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         is SseEvent.Chunk -> draftAssistant += event.text
                         is SseEvent.Message -> draftAssistant = event.content
                         is SseEvent.Done -> {
-                            lastProvider = listOfNotNull(event.provider, event.model).joinToString(" · ")
-                            val finalText = draftAssistant
+                            lastProvider = listOfNotNull(event.provider, event.model)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · ")
+                                .ifBlank { null }
+                            identityClaim = event.identityClaim
+                            taskCards = event.tasks
+                            // The server's final text is authoritative: it has
+                            // tool JSON stripped and task ids replaced.
+                            val finalText = event.content ?: draftAssistant
                             if (finalText.isNotBlank()) {
                                 current = current?.let { detail ->
                                     detail.copy(
@@ -263,7 +286,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (e: Exception) {
-                if (e !is java.io.IOException || !e.message.isNullOrBlank()) message = describe(e)
+                if (e !is kotlinx.coroutines.CancellationException) message = describe(e)
             } finally {
                 streaming = false
                 loadConversations()
@@ -275,6 +298,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         api.cancelStream()
         streamJob?.cancel()
         streaming = false
+    }
+
+    fun refreshTask(id: String) {
+        viewModelScope.launch {
+            try {
+                val obj = api.taskStatus(id)
+                val status = obj["status"]?.jsonPrimitive?.contentOrNull
+                val title = obj["title"]?.jsonPrimitive?.contentOrNull
+                if (status != null) {
+                    taskCards = taskCards.map {
+                        if (it.id == id) it.copy(status = status, title = title ?: it.title) else it
+                    }
+                }
+            } catch (e: Exception) {
+                message = describe(e)
+            }
+        }
+    }
+
+    fun cancelTask(id: String) {
+        viewModelScope.launch {
+            try {
+                api.taskAction(id, "cancel")
+                refreshTask(id)
+            } catch (e: Exception) {
+                message = describe(e)
+            }
+        }
     }
 
     fun deleteConversation(id: String) {

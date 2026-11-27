@@ -8,11 +8,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -30,6 +31,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,9 +43,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.hydra.assistant.data.MessageDto
+import net.hydra.assistant.data.TaskCardDto
 import net.hydra.assistant.vm.AppViewModel
 
 @Composable
@@ -57,22 +63,23 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
         if (total > 0) listState.animateScrollToItem(total - 1)
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .imePadding()
-    ) {
-        // ---- top bar
+    Column(Modifier.fillMaxSize()) {
+        // ---------------------------------------------------------- toolbar
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                .heightIn(min = 56.dp)
+                .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Wróć", tint = Obsidian.Text)
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = "Wróć",
+                    tint = Obsidian.Text,
+                )
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                 Text(
                     vm.current?.conversation?.title?.ifBlank { "Rozmowa" } ?: "Rozmowa",
                     style = MaterialTheme.typography.titleMedium,
@@ -80,20 +87,29 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                vm.lastProvider?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = Obsidian.Dim)
-                }
+                Text(
+                    routeLine(vm.selectedModel, vm.lastProvider),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Obsidian.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Box {
-                Text(
-                    vm.selectedModel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Obsidian.Muted,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                Box(
+                    Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable { modelMenu = true }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                )
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        vm.selectedModel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Obsidian.Muted,
+                    )
+                }
                 DropdownMenu(
                     expanded = modelMenu,
                     onDismissRequest = { modelMenu = false },
@@ -120,7 +136,11 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
         }
         DividerLine()
 
-        // ---- messages
+        if (vm.identityClaim) {
+            IdentityNotice(lastProvider = vm.lastProvider)
+        }
+
+        // ---------------------------------------------------------- messages
         if (messages.isEmpty() && !vm.streaming) {
             Column(
                 Modifier
@@ -141,24 +161,39 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
                     "Asystent działa na Twoim Raspberry Pi. Pamięć i historia zostają lokalnie.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Obsidian.Dim,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
         } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 items(messages, key = { it.id }) { msg ->
-                    MessageBubble(msg)
+                    MessageBubble(msg, selectedRoute = vm.lastProvider)
                 }
                 if (vm.streaming) {
                     item(key = "streaming") {
                         AssistantBubble(
                             text = vm.draftAssistant.ifBlank { "…" },
                             streaming = true,
+                            meta = null,
                         )
+                    }
+                }
+                if (vm.taskCards.isNotEmpty()) {
+                    item(key = "tasks") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            vm.taskCards.forEach { card ->
+                                TaskCard(
+                                    card = card,
+                                    onRefresh = { vm.refreshTask(card.id) },
+                                    onCancel = { vm.cancelTask(card.id) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -169,7 +204,7 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .background(Obsidian.SurfaceHigh)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -178,37 +213,58 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
                     color = Obsidian.Danger,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    "OK",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Obsidian.Muted,
-                    modifier = Modifier.clickable { vm.clearMessage() },
-                )
+                Box(
+                    Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable { vm.clearMessage() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "OK",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Obsidian.Muted,
+                    )
+                }
             }
         }
 
-        // ---- composer
+        // ---------------------------------------------------------- composer
         DividerLine()
         Row(
             Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             Box(Modifier.weight(1f)) {
-                HydraField(
+                OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    placeholder = "Napisz wiadomość",
-                    singleLine = false,
+                    placeholder = { Text("Napisz wiadomość", color = Obsidian.Dim) },
                     minLines = 1,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(16.dp),
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Default,
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Obsidian.Muted,
+                        unfocusedBorderColor = Obsidian.Border,
+                        cursorColor = Obsidian.Text,
+                        focusedContainerColor = Obsidian.SurfaceHigh,
+                        unfocusedContainerColor = Obsidian.SurfaceHigh,
+                        focusedTextColor = Obsidian.Text,
+                        unfocusedTextColor = Obsidian.Text,
+                    ),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 )
             }
             Spacer(Modifier.width(8.dp))
             Box(
                 Modifier
-                    .size(46.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(if (draft.isBlank() && !vm.streaming) Obsidian.SurfaceHigh else Obsidian.Text)
                     .clickable(enabled = vm.streaming || draft.isNotBlank()) {
@@ -224,7 +280,7 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Icon(
                     if (vm.streaming) Icons.Outlined.Stop else Icons.Outlined.ArrowUpward,
                     contentDescription = if (vm.streaming) "Zatrzymaj" else "Wyślij",
-                    tint = if (draft.isBlank() && !vm.streaming) Obsidian.Dim else Obsidian.Bg,
+                    tint = if (draft.isBlank() && !vm.streaming) Obsidian.Muted else Obsidian.Bg,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -233,25 +289,49 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun MessageBubble(msg: MessageDto) {
+private fun IdentityNotice(lastProvider: String?) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Obsidian.SurfaceHigh)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusDot(Obsidian.Muted, size = 6.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "Odpowiedź pochodzi z " + (lastProvider ?: "innego modelu") +
+                ". Nazwa podana w treści jest niewiarygodna.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Obsidian.Muted,
+        )
+    }
+}
+
+@Composable
+private fun MessageBubble(msg: MessageDto, selectedRoute: String?) {
     if (msg.role == "user") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Box(
                 Modifier
                     .clip(RoundedCornerShape(18.dp))
                     .background(Obsidian.SurfaceHigh)
-                    .padding(horizontal = 16.dp, vertical = 11.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Text(msg.content, style = MaterialTheme.typography.bodyLarge, color = Obsidian.Text)
             }
         }
     } else {
-        AssistantBubble(text = msg.content, streaming = false, meta = msg.model ?: msg.provider)
+        AssistantBubble(
+            text = msg.content,
+            streaming = false,
+            meta = routeLabel(msg.provider, msg.model),
+        )
     }
 }
 
 @Composable
-private fun AssistantBubble(text: String, streaming: Boolean, meta: String? = null) {
+private fun AssistantBubble(text: String, streaming: Boolean, meta: String?) {
     Column(Modifier.fillMaxWidth()) {
         Text(
             text.ifBlank { "…" },
@@ -259,12 +339,85 @@ private fun AssistantBubble(text: String, streaming: Boolean, meta: String? = nu
             color = Obsidian.Text,
         )
         if (meta != null || streaming) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
-                meta ?: "generowanie…",
+                if (streaming) "generowanie…" else "odpowiedział: $meta",
                 style = MaterialTheme.typography.labelSmall,
                 color = Obsidian.Dim,
             )
         }
     }
 }
+
+@Composable
+private fun TaskCard(card: TaskCardDto, onRefresh: () -> Unit, onCancel: () -> Unit) {
+    ObsidianPanel(padding = PaddingValues(14.dp)) {
+        Column {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(statusColor(card.status), size = 6.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    card.title.ifBlank { "Zadanie" },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Obsidian.Text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    statusLabel(card.status),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Obsidian.Muted,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                TaskAction("Odśwież", onRefresh)
+                if (card.status in setOf("queued", "running", "waiting_quota", "paused")) {
+                    Spacer(Modifier.width(4.dp))
+                    TaskAction("Anuluj", onCancel)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskAction(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted)
+    }
+}
+
+private fun statusLabel(status: String): String = when (status) {
+    "queued" -> "w kolejce"
+    "running" -> "w toku"
+    "waiting_quota" -> "czeka na limit"
+    "paused" -> "wstrzymane"
+    "completed", "succeeded", "done" -> "gotowe"
+    "failed" -> "błąd"
+    "cancelled" -> "anulowane"
+    else -> status
+}
+
+private fun statusColor(status: String) = when (status) {
+    "failed" -> Obsidian.Danger
+    "completed", "succeeded", "done" -> Obsidian.Ok
+    "cancelled" -> Obsidian.Dim
+    else -> Obsidian.Muted
+}
+
+private fun routeLabel(provider: String?, model: String?): String =
+    listOfNotNull(provider?.takeIf { it.isNotBlank() }, model?.takeIf { it.isNotBlank() })
+        .joinToString(" · ")
+        .ifBlank { "brak metadanych" }
+
+private fun routeLine(selected: String, actual: String?): String =
+    if (actual.isNullOrBlank()) "$selected → ustalanie modelu…" else "$selected → $actual"

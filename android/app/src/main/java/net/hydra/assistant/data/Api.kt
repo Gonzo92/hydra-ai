@@ -126,6 +126,12 @@ class Api(private val store: SecureStore) {
 
     suspend fun limits(): JsonObject = getJson("/assistant/api/limits")
 
+    suspend fun taskStatus(id: String): JsonObject = getJson("/assistant/api/tasks/$id")
+
+    suspend fun taskAction(id: String, action: String) {
+        sendJson("POST", "/assistant/api/tasks/$id/$action", buildJsonObject { })
+    }
+
     // ------------------------------------------------------------------ streaming chat
 
     suspend fun streamMessage(
@@ -179,12 +185,29 @@ class Api(private val store: SecureStore) {
                 model = obj["model"]?.jsonPrimitive?.contentOrNull,
                 tokens = obj["tokens"]?.jsonPrimitive?.intOrNull,
                 messageId = obj["message_id"]?.jsonPrimitive?.intOrNull?.toLong(),
+                content = obj["content"]?.jsonPrimitive?.contentOrNull,
+                tasks = parseTasks(obj["tasks"]),
+                identityClaim = obj["identity_claim"]?.jsonPrimitive?.contentOrNull == "true" ||
+                    obj["identity_claim"]?.jsonPrimitive?.intOrNull == 1,
             )
             "error" -> SseEvent.Failure(errorText(obj["error"]))
             else -> SseEvent.Chunk("")
         }
     } catch (_: Exception) {
         SseEvent.Chunk("")
+    }
+
+    private fun parseTasks(element: JsonElement?): List<TaskCardDto> {
+        val array = element as? JsonArray ?: return emptyList()
+        return array.mapNotNull { item ->
+            val o = item as? JsonObject ?: return@mapNotNull null
+            val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            TaskCardDto(
+                id = id,
+                title = o["title"]?.jsonPrimitive?.contentOrNull ?: "Zadanie",
+                status = o["status"]?.jsonPrimitive?.contentOrNull ?: "queued",
+            )
+        }
     }
 
     private fun errorText(element: JsonElement?): String {

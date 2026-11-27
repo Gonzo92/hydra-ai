@@ -14,13 +14,13 @@ import androidx.compose.ui.unit.sp
 object Obsidian {
     val Bg = Color(0xFF08090A)
     val Surface = Color(0xFF101214)
-    val SurfaceHigh = Color(0xFF16191C)
-    val Border = Color(0xFF23282D)
-    val Text = Color(0xFFF2F3F5)
-    val Muted = Color(0xFF8A9199)
-    val Dim = Color(0xFF5E656C)
-    val Danger = Color(0xFFE06C75)
-    val Ok = Color(0xFF7FBF8F)
+    val SurfaceHigh = Color(0xFF171A1D)
+    val Border = Color(0xFF262B31)
+    val Text = Color(0xFFF4F5F7)
+    val Muted = Color(0xFFA8B0B8)
+    val Dim = Color(0xFF7C858E)
+    val Danger = Color(0xFFE8858C)
+    val Ok = Color(0xFF8CCB9B)
 }
 
 private val Scheme = darkColorScheme(

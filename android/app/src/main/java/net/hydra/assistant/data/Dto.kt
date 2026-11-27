@@ -134,6 +134,14 @@ data class BriefingDto(val routes: List<BriefingRouteDto> = emptyList())
 @Serializable
 data class PreferencesDto(val preferences: JsonObject = JsonObject(emptyMap()))
 
+/** A created background task, rendered as a card instead of a raw UUID. */
+@Serializable
+data class TaskCardDto(
+    val id: String = "",
+    val title: String = "",
+    val status: String = "queued",
+)
+
 /** One parsed server-sent event from the chat stream. */
 sealed interface SseEvent {
     data class Chunk(val text: String) : SseEvent
@@ -143,6 +151,9 @@ sealed interface SseEvent {
         val model: String?,
         val tokens: Int?,
         val messageId: Long?,
+        val content: String?,
+        val tasks: List<TaskCardDto>,
+        val identityClaim: Boolean,
     ) : SseEvent
 
     data class Failure(val error: String) : SseEvent

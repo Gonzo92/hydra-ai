@@ -56,15 +56,18 @@ All calls go to the existing HYDRA API (`/assistant/api/*`). Nothing else.
 
 ## Status — what is and is not verified
 
-Verified on the build machine:
+Verified:
 
-- Debug build compiles and produces an APK.
+- Debug build compiles and produces an APK (0.1.1, versionCode 2).
 - The exact API flow the client uses was replayed against the live Pi:
   admin login, pairing-code issue, device onboarding, `bootstrap` (6 aliases,
   12 models), `devices` (`current_via: device`), conversation create, SSE
   streaming (`done` frame: `provider=groq`, `model=openai/gpt-oss-120b`), and
   device revocation. The test conversation and device were removed afterwards.
+- Operator reported that 0.1.0 installed and paired on a Samsung device and
+  showed existing history.
 
-**Not verified:** installation and runtime behavior on a physical Android
-device or emulator. No device was attached and no AVD/system image is installed
-on the build machine. Do not treat the UI as tested until it runs on hardware.
+**Not verified in this environment:** the 0.1.1 build on hardware. Fixes for
+insets, back navigation, model identity and tool-call rendering are code-level
+changes validated only by compilation and by the backend tests that cover the
+sanitizer. Do not treat 0.1.1 as device-tested until the operator confirms.

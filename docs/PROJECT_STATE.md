@@ -66,8 +66,10 @@ Live onboarding evidence (2026-11-27, after `31eba7b`):
 | Source tree | `android/` (Kotlin 2.0.21, Compose BOM 2024.10.01, AGP 8.7.3) |
 | Debug build | **BUILD SUCCESSFUL** with Gradle 8.11.1 + JDK 17 + SDK 35 |
 | Artifact | `android/app/build/outputs/apk/debug/app-debug.apk` (17.3 MB) |
+| Version | `0.1.1`, versionCode 2, `net.hydra.assistant`, Android Debug signing key |
 | API flow replay against the Pi | pairing code → onboarding → bootstrap (6 aliases, 12 models) → conversation → SSE `done` (`groq`, `openai/gpt-oss-120b`, 350 tokens) → device revoked |
-| Install on hardware | **NOT VERIFIED** — no device attached, no AVD/system image installed |
+| First install on hardware | `0.1.0` on a Samsung device — app ran, paired, history loaded |
+| `0.1.1` install | **NOT VERIFIED YET** — awaiting operator confirmation |
 
 ## Known limitations
 
