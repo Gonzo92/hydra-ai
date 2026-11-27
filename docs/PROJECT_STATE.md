@@ -203,6 +203,20 @@ Not implemented yet: image generation, STT, TTS, voice mode, camera capture.
 | Fallback | manual "Przerwij" button; switch disabled with explanation |
 
 
+
+## Reminders and recurring commands
+
+| Check | Result |
+| --- | --- |
+| "Przypomnij mi za 5 minut…" | deterministic, persisted, card in `done` |
+| Duplicate retry | refused ("nie dubluję") |
+| "jutro o 8:00" | correct Warsaw time |
+| "Codziennie o 7:00 sprawdzaj pociągi" | automation, first run next 07:00 |
+| List / cancel | works, inflection-aware |
+| Scheduler | fired 60 s later, `success`, notification row written |
+| Android status-bar notification | **not implemented** — in-app/server only |
+
+
 ## Known limitations
 
 - **Git object corruption — repaired 2026-11-27.** Two loose objects in `.git`

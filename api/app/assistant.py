@@ -12,7 +12,7 @@ import re
 import secrets
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
@@ -762,7 +762,8 @@ LOOSE_ROUTE_RE = re.compile(
     re.IGNORECASE)
 COUNT_RE = re.compile(r"\b(dwa|dwie|2|trzy|3|cztery|4)\b", re.IGNORECASE)
 GREETING_RE = re.compile(r"^\s*(cze[sś][cć]|hej|hejka|hello|hi|halo|siema|serwus|"
-                         r"dzie[nń] dobry|dobry wiecz[oó]r|dobranoc|dzi[eę]ki|thanks|ok|okej|"
+                         r"dzie[nń] dobry|dobry wiecz[oó]r|dobranoc|dzi[eę]ki|dzi[eę]kuj[eę]|"
+                         r"dzi[eę]kuj[eę] (bardzo|pi[eę]knie)|thanks|thank you|ok|okej|"
                          r"no hej|yo)\b[\s!.,?]*$",
                          re.IGNORECASE)
 
@@ -1045,6 +1046,243 @@ def _time_reply(owner: str, text: str) -> dict | None:
     return None
 
 
+# ------------------------------------------------------------------ reminders
+
+REMIND_CREATE_RE = re.compile(
+    r"^\s*(?:przypomnij|przypomnij mi|remind me|przypomnienie)\b(?:\s+mi)?[\s,:]*(.*)$",
+    re.IGNORECASE | re.DOTALL)
+REMIND_LIST_RE = re.compile(
+    r"\b(jakie|co) (mam|s[aą]) (moje )?przypomnien|moje przypomnienia|list[aę] przypomnie[nń]|"
+    r"what are my reminders\b", re.IGNORECASE)
+REMIND_CANCEL_RE = re.compile(
+    r"^\s*(?:anuluj|usu[nń]|skasuj|odwo[lł]aj|delete|cancel)\b[\s,:]*"
+    r"(?:przypomnienie)?(?:\s+o)?\s*(.*)$", re.IGNORECASE | re.DOTALL)
+_REL_MINUTES = re.compile(r"za\s+(\d{1,3})\s*(minut|min|minutes?|m\b)", re.IGNORECASE)
+_REL_HOURS = re.compile(r"za\s+(\d{1,2})\s*(godzin|godz|hours?|h\b)", re.IGNORECASE)
+_REL_HOUR_ONE = re.compile(r"za\s+godzin[eę]", re.IGNORECASE)
+_AT_TIME = re.compile(r"(?:o|oko[łl]o|godzinie)\s+(\d{1,2})(?::(\d{2}))?", re.IGNORECASE)
+_ABS_DAY = re.compile(r"\b(jutro|dzisiaj|dzi[sś]|pojutrze|tomorrow|today)\b", re.IGNORECASE)
+_CONTENT_SPLIT = re.compile(r"\b(?:[zż]ebym|[zż]e|[aą]bym|to)\b", re.IGNORECASE)
+
+
+def _reminder_title(content: str) -> str:
+    clean = " ".join(content.split()).strip(" .,;:")
+    return (clean[:60] or "Przypomnienie").capitalize()
+
+
+_AUTOMATION_TIME = re.compile(r"(?:o|oko[łl]o|godzinie)\s+(\d{1,2})(?::(\d{2}))?", re.IGNORECASE)
+_AUTOMATION_DAILY = re.compile(r"codziennie|co dzie[nń]|every ?day|daily", re.IGNORECASE)
+_AUTOMATION_WEEKDAYS = re.compile(r"w dni robocze|w tygodniu|weekdays", re.IGNORECASE)
+_AUTOMATION_WEEKLY = re.compile(r"co tydzie[nń]|weekly", re.IGNORECASE)
+_AUTOMATION_NEWS = re.compile(r"news|wiadomo[sś]ci|nag[łl]ówek", re.IGNORECASE)
+
+
+def _automation_command_reply(owner: str, text: str) -> dict | None:
+    """A recurring, unambiguous command is executed, not described."""
+    body = (text or "").strip()
+    if not _wants_automation(body):
+        return None
+
+    railway = bool(RAILWAY_RE.search(body))
+    news = bool(_AUTOMATION_NEWS.search(body))
+    if not (railway or news):
+        return None
+
+    time_match = _AUTOMATION_TIME.search(body)
+    if not time_match:
+        return None
+    hour, minute = int(time_match.group(1)), int(time_match.group(2) or 0)
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return None
+
+    if _AUTOMATION_DAILY.search(body):
+        weekdays = [1, 2, 3, 4, 5, 6, 7]
+        cadence = "codziennie"
+    elif _AUTOMATION_WEEKDAYS.search(body):
+        weekdays = [1, 2, 3, 4, 5]
+        cadence = "w dni robocze"
+    elif _AUTOMATION_WEEKLY.search(body):
+        weekdays = [datetime.now(_user_tz(owner)).isoweekday()]
+        cadence = "co tydzień"
+    else:
+        return None
+
+    skill = "railway_departures" if railway else "news_digest"
+    name = "Pociągi" if railway else "Wiadomości"
+    spec = {
+        "name": f"{name} {cadence} o {hour:02d}:{minute:02d}",
+        "objective": body[:300],
+        "skill": skill,
+        "trigger": {"kind": "schedule", "at": f"{hour:02d}:{minute:02d}", "weekdays": weekdays},
+        "timezone": str(_user_tz(owner)),
+        "actions": {"count": 2} if railway else {"query": ""},
+        "notify": {"in_app": True},
+    }
+    base = {"provider": "skill:automation", "model": "local", "tokens": 0, "sources": []}
+    try:
+        created = automations.create(owner, spec, status="active", source="chat")
+    except automations.SpecError as exc:
+        return {**base, "content": f"Nie zapisałem automatyzacji: {exc}"}
+    except Exception as exc:  # noqa: BLE001
+        return {**base, "content": f"Nie udało się zapisać automatyzacji ({type(exc).__name__})."}
+
+    return {**base,
+            "content": (f"Zapisane. {name} — {cadence} o {hour:02d}:{minute:02d}. "
+                        f"Pierwsze uruchomienie: {created['next_run_at'][:16].replace('T', ' ')}."),
+            "automation": {"id": created["id"], "name": created["name"],
+                           "status": created["status"]}}
+
+
+def _reminder_reply(owner: str, text: str) -> dict | None:
+    """Create, list and cancel reminders without a language model."""
+    body = (text or "").strip()
+    base = {"provider": "skill:reminder", "model": "local", "tokens": 0, "sources": []}
+
+    if REMIND_LIST_RE.search(body):
+        rows = db.fetch_all(
+            "SELECT id, name, spec, next_run_at FROM automations "
+            "WHERE owner_id = %s AND skill = 'reminder' AND status = 'active' "
+            "ORDER BY next_run_at NULLS LAST LIMIT 10", (owner,))
+        if not rows:
+            return {**base, "content": "Nie masz zaplanowanych przypomnień."}
+        lines = []
+        for row in rows:
+            when = row["next_run_at"].astimezone(_user_tz(owner))
+            lines.append(f"• {row['name']} — {when:%d.%m %H:%M}")
+        return {**base, "content": "Twoje przypomnienia:\n" + "\n".join(lines)}
+
+    cancel = REMIND_CANCEL_RE.match(body)
+    if cancel and "przypomnien" not in body.lower():
+        cancel = None
+    if cancel:
+        needle = _normalise_words(cancel.group(1))
+        rows = db.fetch_all(
+            "SELECT id, name FROM automations WHERE owner_id = %s AND skill = 'reminder' "
+            "AND status IN ('active','proposed')", (owner,))
+        match = None
+        if needle:
+            stems = [word[:5] for word in needle.split() if len(word) >= 4]
+
+            def _hit(name: str) -> bool:
+                haystack = _normalise_words(name)
+                if needle in haystack or haystack in needle:
+                    return True
+                return bool(stems) and any(stem in haystack for stem in stems)
+
+            for row in rows:
+                if _hit(row["name"]):
+                    match = row
+                    break
+        elif rows:
+            match = rows[0]
+        if not match:
+            return {**base, "content": "Nie znalazłem takiego przypomnienia."}
+        db.execute("DELETE FROM automation_runs WHERE automation_id = %s", (match["id"],))
+        db.execute("DELETE FROM automations WHERE id = %s AND owner_id = %s", (match["id"], owner))
+        return {**base, "content": "Anulowałem przypomnienie „" + match["name"] + "”"}
+
+    create = REMIND_CREATE_RE.match(body)
+    if not create:
+        return None
+    rest = create.group(1).strip()
+    when = _parse_reminder_time(owner, rest)
+    if when is None:
+        return {**base, "content": ("Podaj, kiedy przypomnieć — np. „za 5 minut” albo "
+                                    "„jutro o 8:00”.")}
+    target, leftover = when
+    content = leftover
+    if _CONTENT_SPLIT.search(content):
+        content = _CONTENT_SPLIT.split(content, maxsplit=1)[-1]
+    content = content.strip(" ,.;:-")
+    if len(content) < 3:
+        return {**base, "content": "Przypomnę, ale napisz, o czym — np. „…żebym sprawdził pranie”."}
+
+    duplicate = db.fetch_one(
+        "SELECT id, name, next_run_at FROM automations WHERE owner_id = %s "
+        "AND skill = 'reminder' AND status IN ('active','proposed') "
+        "AND lower(name) = lower(%s) AND next_run_at BETWEEN %s AND %s",
+        (owner, _reminder_title(content), (target - timedelta(minutes=15)).isoformat(),
+         (target + timedelta(minutes=15)).isoformat()))
+    if duplicate:
+        when_dup = duplicate["next_run_at"].astimezone(_user_tz(owner))
+        return {**base, "content": (f"Już mam takie przypomnienie na {when_dup:%d.%m %H:%M} "
+                                    f"— nie dubluję.")}
+
+    spec = {
+        "name": _reminder_title(content),
+        "objective": content,
+        "skill": "reminder",
+        "trigger": {"kind": "once", "once_at": target.isoformat()},
+        "timezone": str(_user_tz(owner)),
+        "actions": {"text": body[:300]},
+        "notify": {"in_app": True},
+    }
+    try:
+        created = automations.create(owner, spec, status="active", source="chat")
+    except automations.SpecError as exc:
+        return {**base, "content": f"Nie zapisałem przypomnienia: {exc}"}
+    except Exception as exc:  # noqa: BLE001
+        return {**base, "content": f"Nie udało się zapisać przypomnienia ({type(exc).__name__})."}
+
+    when_txt = target.astimezone(_user_tz(owner))
+    return {**base, "content": (f"Zapisane. Przypomnę {when_txt:%d.%m o %H:%M}: "
+                                f"{created['name'].lower()}."),
+            "automation": {"id": created["id"], "name": created["name"],
+                           "status": created["status"]}}
+
+
+def _normalise_words(text: str) -> str:
+    import unicodedata
+    lowered = (text or "").lower().replace("ł", "l")
+    stripped = unicodedata.normalize("NFKD", lowered)
+    stripped = "".join(ch for ch in stripped if not unicodedata.combining(ch))
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", stripped).split())
+
+
+def _parse_reminder_time(owner: str, text: str):
+    """Returns (aware datetime, leftover text) or None."""
+    from datetime import timedelta
+    now = datetime.now(_user_tz(owner))
+    cleaned = text
+    target = None
+    match = _REL_MINUTES.search(cleaned)
+    if match:
+        target = now + timedelta(minutes=int(match.group(1)))
+        cleaned = cleaned.replace(match.group(0), " ")
+    else:
+        match = _REL_HOURS.search(cleaned)
+        if match:
+            target = now + timedelta(hours=int(match.group(1)))
+            cleaned = cleaned.replace(match.group(0), " ")
+        elif _REL_HOUR_ONE.search(cleaned):
+            target = now + timedelta(hours=1)
+            cleaned = _REL_HOUR_ONE.sub(" ", cleaned)
+    if target is None:
+        match = _AT_TIME.search(cleaned)
+        if match:
+            hour = int(match.group(1))
+            minute = int(match.group(2) or 0)
+            if not (0 <= hour <= 23 and 0 <= minute <= 59):
+                return None
+            day = now
+            if _ABS_DAY.search(cleaned):
+                word = _ABS_DAY.search(cleaned).group(1).lower()
+                if word.startswith("jutro") or word == "tomorrow":
+                    day = now + timedelta(days=1)
+                elif word.startswith("pojutrze"):
+                    day = now + timedelta(days=2)
+            target = day.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if target <= now and not _ABS_DAY.search(cleaned):
+                target += timedelta(days=1)
+            cleaned = cleaned.replace(match.group(0), " ")
+            day_word = _ABS_DAY.search(cleaned)
+            if day_word:
+                cleaned = cleaned.replace(day_word.group(0), " ")
+    if target is None or target <= now:
+        return None
+    return target, cleaned.strip(" ,.;:-")
+
+
 def _greeting_reply(owner: str, text: str) -> dict | None:
     """A greeting is not worth an inference call — and weak models answer it in
     the wrong language ("Halo?" is also an Indonesian greeting)."""
@@ -1067,6 +1305,12 @@ def _deterministic_reply(owner: str, conv: dict, text: str) -> dict | None:
         return None
     if _pref(owner, "deterministic_skills", True) is False:
         return None
+    reminder = _reminder_reply(owner, text)
+    if reminder is not None:
+        return reminder
+    recurring = _automation_command_reply(owner, text)
+    if recurring is not None:
+        return recurring
     greeting = _greeting_reply(owner, text)
     if greeting is not None:
         return greeting
@@ -1363,7 +1607,9 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
             "content": deterministic["content"],
             "provider": deterministic.get("provider"),
             "model": deterministic.get("model"),
-            "tokens": 0, "message_id": mid, "tasks": [], "automations": [],
+            "tokens": 0, "message_id": mid, "tasks": [],
+            "automations": ([deterministic["automation"]]
+                            if deterministic.get("automation") else []),
             "failed_tools": [], "sources": deterministic.get("sources") or [],
         }
         if not stream:

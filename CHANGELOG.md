@@ -1,5 +1,60 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 10.6: deterministic reminders and recurring commands
+
+**Reported**
+
+> „Przypomnij mi za 5 minut, żebym sprawdził pranie.” → „Nie ma za co.”
+
+**Root cause (measured, not guessed)**
+
+Reproduced against the live API: `_greeting_reply` and every other deterministic
+handler returned `None` for that sentence, so it fell through to the LLM tool
+loop. The model answered conversationally — the transcription was correct, the
+routing was missing. Two secondary findings:
+
+1. `Jakie mam przypomnienia?` and `Anuluj…` also had no deterministic path.
+2. `Codziennie o 7:00 sprawdzaj moje pociągi.` matched the railway skill, which
+   answered **once** instead of creating an automation.
+
+**Fixes**
+
+- New deterministic reminder skill: create (relative and absolute time),
+  list and cancel. Supports `za N minut/godzinę`, `jutro/dzisiaj o HH:MM`,
+  `o HH:MM` (past time rolls to tomorrow), Polish inflection in cancellation
+  (`praniu` → `Sprawdził pranie`) and a 15-minute duplicate guard.
+- New deterministic recurring-command skill: `codziennie` / `w dni robocze` /
+  `co tydzień` + `o HH:MM` with a railway or news objective creates a real
+  automation instead of a one-off answer.
+- Greeting/gratitude matching extended to `dziękuję` variants; it remains
+  anchored to the whole utterance, so a command can never be swallowed.
+- Reminder confirmation is emitted **only after** the row is persisted; the
+  created automation is returned in the `done` payload as a card.
+
+**Verified end to end**
+
+| Request | Result |
+| --- | --- |
+| Przypomnij mi za 5 minut… | `skill:reminder`, row in `automations`, card in `done` |
+| same request again | „Już mam takie przypomnienie… nie dubluję.” |
+| Przypomnij mi jutro o 8:00… | next run 28.11 08:00 Europe/Warsaw |
+| Codziennie o 7:00 sprawdzaj moje pociągi | automation created, first run 28.11 07:00 |
+| Jakie mam przypomnienia? | list with dates |
+| Anuluj przypomnienie o praniu | matched by stem, deleted |
+| Dziękuję / Halo? | deterministic Polish replies |
+
+Scheduler and delivery: reminder created at 14:53:42, executed at **14:54:42**
+(`automation_runs.status=success`, summary = the user's sentence), a
+`notifications` row was written, and the one-shot automation disabled itself.
+
+**Limitation, stated explicitly:** there is no Android system notification
+channel yet. Reminders are persisted and executed server-side and land in
+HYDRA's notification table, but the phone will not buzz until a channel and a
+polling/push path exist. No delivery to the status bar is claimed.
+
+71 backend tests pass (5 new intent-routing regressions).
+
+
 ## 2026-11-27 — Phase 10.5: barge-in investigation (not delivered)
 
 **Goal:** interrupt HYDRA by voice, without a button.
