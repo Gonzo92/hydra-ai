@@ -1,8 +1,11 @@
+# runtime state, never committed
 .env
-secrets/
-data/
-backups/
+/secrets/
+/data/
+/backups/
+/certs/
 litellm/config.generated.yaml
+
 *.log
 __pycache__/
 *.pyc
@@ -10,7 +13,6 @@ __pycache__/
 .venv/
 node_modules/
 .DS_Store
-certs/
 
 # built APKs and other local artefacts
 artifacts/
