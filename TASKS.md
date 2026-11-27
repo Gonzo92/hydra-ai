@@ -40,6 +40,24 @@
 - [ ] Railway skill go-live once PKP PLK activates the key
 - [ ] n8n owner account, then deliberate workflow activation
 
+## Done — Phase 8.2 (mobile-first onboarding)
+
+- [x] Connection wizard: URL → TLS/reachability/API check → new profile or pairing
+- [x] New profile needs only a display name; id, device credential, isolated
+      conversations/memory/preferences/tasks are created automatically
+- [x] Invitation codes `INV-XXXX-XXXX` in a separate table, single-use, atomic,
+      expiring, rate limited, `CHECK (role='user')` so never admin
+- [x] Pairing codes unchanged and still attach devices to an existing profile
+- [x] Administrator switch for new-profile registration; closing it blocks both
+      code-less LAN enrollment and invitation redemption
+- [x] LAN-only code-less enrollment preserved; tailnet + forged headers refused
+- [x] No hardcoded server address; actionable error messages for TLS/DNS/429/403
+- [x] `scripts/invite.sh` issues invitations from the Pi
+- [x] 47 unit tests, 22/22 live enrollment checks, LAN path verified from a real
+      LAN client; test profiles and devices cleaned up
+- [x] APK 0.1.2 (versionCode 3), same id and signing key
+- [ ] Operator confirms onboarding wizard on the physical device
+
 ## Done — Phase 8.1.1 (physical-device hotfix)
 
 - [x] Single inset owner (`safeDrawing` at the root, `Scaffold` insets zeroed);

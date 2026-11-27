@@ -59,11 +59,30 @@ data class ConversationDetailDto(
 )
 
 @Serializable
+data class ServerApiDto(
+    val name: String = "",
+    val version: Int = 0,
+    val features: List<String> = emptyList(),
+)
+
+@Serializable
 data class OnboardingStatusDto(
     @SerialName("needs_onboarding") val needsOnboarding: Boolean = true,
     @SerialName("enrollment_allowed") val enrollmentAllowed: Boolean = false,
+    @SerialName("registration_open") val registrationOpen: Boolean = true,
+    @SerialName("onboard_lan_enabled") val onboardLanEnabled: Boolean = true,
+    val api: ServerApiDto? = null,
+    @SerialName("server_time") val serverTime: String? = null,
     val role: String? = null,
-)
+) {
+    val compatible: Boolean
+        get() = api?.name == "hydra" && (api?.version ?: 0) >= MIN_API_VERSION
+
+    companion object {
+        /** Oldest API contract this build understands. */
+        const val MIN_API_VERSION = 2
+    }
+}
 
 @Serializable
 data class OnboardingResultDto(

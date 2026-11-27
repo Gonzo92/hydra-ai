@@ -79,13 +79,27 @@ the working tree is updated under a running stack.
    a client-supplied value.
 4. `/v1/*`, `/dashboard/` and `/health` must stay 404 over the tailnet.
 
+## Enrolling a new phone (Phase 8.2)
+
+| Situation | What to do |
+| --- | --- |
+| New profile, phone on the house LAN | App → server URL → *Nowy profil* → name. No code needed. |
+| New profile, phone on mobile data | `ssh` to the Pi, run `bash scripts/invite.sh 24 "imię"`, give the person the `INV-…` code, enter it in the app. |
+| Existing profile on an extra device | Settings → *Kod parowania* on a device that already has the profile; enter the 8-character code. |
+| Closing registration | `PUT /assistant/api/admin/enrollment {"registration_open": false}` with an admin password session. |
+| Checking invites | `GET /assistant/api/admin/enrollment` returns the switch and the invite list. |
+
+Invitation codes and pairing codes are different namespaces on purpose: the first
+creates a **user**, the second joins an **existing** profile. Neither can mint an
+administrator.
+
 ## Open items, in priority order
 
-0. **Repository damage** — two old blobs in `.git` are corrupt (see
-   `docs/PROJECT_STATE.md`). Until it is repaired, do not run `git gc`, do not
-   clone the Pi repo, and sync with tar bundles. A git-tarball copy from
-   2026-11-27 is on the operator machine.
-1. **Phase 8.1 Android MVP** — the active task. See `docs/ROADMAP.md`.
+0. **Repository** — the 2026-11-27 object corruption is repaired; `git fsck` is
+   clean and `git clone` works. Old→new SHAs: `docs/HISTORY.md`.
+1. **Phase 8.2 onboarding** — implemented and API-tested, APK 0.1.2 built.
+   Waiting for the operator to confirm the wizard (and ideally 0.1.1) on the
+   physical device.
 2. Railway go-live when PKP PLK activates the key; verify the real JSON before
    mapping fields.
 3. n8n owner account, then deliberate activation of the imported workflows.

@@ -43,7 +43,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var busy by mutableStateOf(false)
         private set
+    var checking by mutableStateOf(false)
+        private set
     var message by mutableStateOf<String?>(null)
+        private set
+
+    /** Result of the last successful connection check. */
+    var status by mutableStateOf<OnboardingStatusDto?>(null)
         private set
 
     var bootstrap by mutableStateOf<BootstrapDto?>(null)
@@ -94,6 +100,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ settings
 
     fun saveServer(url: String, fingerprint: String, allowInsecure: Boolean) {
+        persistConnection(url, fingerprint, allowInsecure)
+        refresh()
+    }
+
+    /** Persist connection settings without re-checking (used by the wizard). */
+    fun persistConnection(url: String, fingerprint: String, allowInsecure: Boolean) {
         serverUrl = url.trim().trimEnd('/')
         pin = fingerprint.trim()
         insecure = allowInsecure
@@ -101,8 +113,64 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (pin.isEmpty()) store.remove(KEY_PIN) else store.put(KEY_PIN, pin)
         store.put(KEY_INSECURE, if (insecure) "1" else "0")
         api.configure(serverUrl, pin, insecure)
-        refresh()
     }
+
+    /**
+     * Step 1 of onboarding: prove the URL is reachable, that TLS works, and that
+     * the far side actually speaks the HYDRA API.
+     */
+    fun checkServer(url: String, fingerprint: String, allowInsecure: Boolean) {
+        if (url.isBlank()) {
+            message = "Podaj adres serwera."
+            return
+        }
+        persistConnection(url, fingerprint, allowInsecure)
+        viewModelScope.launch {
+            checking = true
+            message = null
+            status = null
+            try {
+                val s = api.status()
+                status = s
+                enrollmentAllowed = s.enrollmentAllowed
+                when {
+                    !s.needsOnboarding -> {
+                        phase = Phase.READY
+                        store.put(KEY_PAIRED, "1")
+                        loadBootstrap()
+                        loadConversations()
+                        loadRailway()
+                    }
+                    !s.compatible -> {
+                        // Legacy instance: pairing still works, new profiles do not.
+                        phase = Phase.NEEDS_ONBOARDING
+                        message = "Serwer odpowiada, ale działa w starszej wersji API " +
+                            "(${s.api?.version ?: 0}). Możesz tylko podłączyć istniejący profil."
+                    }
+                    else -> phase = Phase.NEEDS_ONBOARDING
+                }
+            } catch (e: Exception) {
+                status = null
+                phase = Phase.NO_SERVER
+                message = describe(e)
+            } finally {
+                checking = false
+            }
+        }
+    }
+
+    fun resetServer() {
+        status = null
+        message = null
+        phase = Phase.NEEDS_ONBOARDING
+    }
+
+    val canCreateProfile: Boolean
+        get() {
+            val s = status ?: return false
+            if (!s.compatible) return false
+            return s.registrationOpen
+        }
 
     fun setModel(model: String) {
         selectedModel = model
@@ -161,6 +229,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         conversations = emptyList()
         current = null
         currentId = null
+        status = null
         phase = Phase.NEEDS_ONBOARDING
         refresh()
     }
@@ -404,15 +473,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun describe(e: Exception): String = when (e) {
         is ApiException -> when (e.status) {
-            401, 403 -> "Brak dostępu: ${e.message}"
-            429 -> "Limit zapytań: ${e.message}"
+            400 -> when (e.message) {
+                "invalid_or_expired_invite" -> "Kod zaproszenia jest nieprawidłowy lub wygasł."
+                "invalid_or_expired_code" -> "Kod parowania jest nieprawidłowy lub wygasł."
+                "display_name_required" -> "Podaj nazwę wyświetlaną."
+                else -> "Nieprawidłowe dane: ${e.message}"
+            }
+            401 -> "Serwer odrzucił sesję. Podłącz urządzenie ponownie."
+            403 -> when {
+                e.message.orEmpty().contains("registration_closed") ->
+                    "Administrator wyłączył tworzenie nowych profili."
+                e.message.orEmpty().contains("onboarding_requires_code") ->
+                    "Zdalne tworzenie profilu wymaga kodu zaproszenia od administratora."
+                else -> "Odmowa dostępu: ${e.message}"
+            }
+            404 -> "Nie znaleziono endpointu HYDRA. Sprawdź adres serwera."
+            429 -> "Zbyt wiele prób. Odczekaj kwadrans i spróbuj ponownie."
+            in 500..599 -> "Błąd serwera (${e.status}). Spróbuj później."
             else -> "Błąd ${e.status}: ${e.message}"
         }
+        is javax.net.ssl.SSLException ->
+            "Błąd TLS: ${e.message}. Zaufaj certyfikatowi (odcisk SHA-256) albo użyj adresu https://…ts.net."
+        is java.net.UnknownHostException -> "Nie można odnaleźć serwera: ${e.message}"
+        is java.net.ConnectException -> "Serwer nie odpowiada pod tym adresem."
+        is java.net.SocketTimeoutException -> "Przekroczono czas połączenia z serwerem."
         else -> e.message ?: e.javaClass.simpleName
     }
 
     companion object {
-        const val DEFAULT_URL = "https://hydra.taild490a1.ts.net"
+        /** No hardcoded personal host: the user types their own installation. */
+        const val DEFAULT_URL = ""
         private const val KEY_URL = "server_url"
         private const val KEY_PIN = "cert_pin"
         private const val KEY_INSECURE = "tls_insecure"

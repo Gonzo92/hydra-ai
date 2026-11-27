@@ -1,5 +1,56 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 8.2: mobile-first onboarding
+
+A phone alone can now set up HYDRA — no laptop, no browser, no pre-existing
+profile.
+
+**Flow**
+
+- Connect → verify → choose: the client checks `GET /assistant/api/onboarding/status`
+  for TLS success, reachability and an explicit API descriptor
+  (`{"name":"hydra","version":2,"features":[…]}`). An instance that answers but
+  advertises an older contract is reported as such and only pairing is offered.
+- Two clearly separated paths: **new profile** (display name only) and
+  **existing profile** (pairing code).
+
+**Enrollment security**
+
+- New `invite_codes` table, deliberately separate from `pairing_codes`; the
+  `INV-XXXX-XXXX` prefix distinguishes them and the schema enforces
+  `CHECK (role = 'user')`, so an invitation can never create an administrator.
+- Invitation and pairing codes are single-use, atomic (`UPDATE … RETURNING`),
+  expire (default 24 h / 10 min) and are rate limited in separate buckets
+  (5 and 10 attempts per 15 min).
+- New `instance_settings` table backs an administrator switch for new-profile
+  registration (`PUT /assistant/api/admin/enrollment`). When it is closed, both
+  code-less LAN enrollment and invitation redemption are refused.
+- Code-less enrollment still requires a LAN origin; the tailnet classification
+  from `31eba7b` is unchanged and re-verified.
+- `scripts/invite.sh` issues an invitation from the Pi without exposing the
+  admin password.
+
+**Client**
+
+- No hardcoded host anywhere: the address is empty on first launch and the
+  placeholder is generic.
+- Errors are mapped to actionable Polish messages (closed registration, wrong
+  or expired code, rate limit, TLS, DNS, timeout, incompatible API).
+- Existing paired devices keep working: the stored cookie is untouched, and the
+  update keeps the same application id and signing key.
+
+**Validation**
+
+- 47 unit tests pass (was 40): invite namespace, schema guard, API version,
+  rate-limit bucket, registration switch.
+- Live E2E on the Pi, 22/22: invite onboarding, duplicate rejection, expired
+  rejection, two isolated identities, cross-user read → 404, cookie persistence,
+  pairing onto an existing profile, registration switch, brute-force 429,
+  cleanup.
+- LAN path verified from the real LAN client: `enrollment_allowed: true`,
+  onboarding `200 via=lan`, `role=user`. From the tailnet the same request is
+  refused.
+
 ## 2026-11-27 — Phase 8.1.1: physical-device hotfix
 
 Reported after installing 0.1.0 on a Samsung device.

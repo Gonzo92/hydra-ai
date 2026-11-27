@@ -21,7 +21,23 @@ here is a promise; it is the current order of work.
 | 7.2 | Tailscale serve (3 paths), static install, power independence, clean-boot checkpoint | `d0fc7ec`, `0c5c539`, `2852328` |
 | 8.0 | Onboarding origin hardening, atomic pairing codes, enforced rate limits, proxy token out of git | `31eba7b` |
 
-## Now — Phase 8.1: native Android MVP
+## Now — Phase 8.2: mobile-first onboarding
+
+Status: **implemented, tested on the API, built into 0.1.2**. A phone can create
+its own profile or join an existing one without a laptop.
+
+- Connection wizard with an explicit API descriptor and compatibility check.
+- New profile: display name only, isolated data, automatic entry.
+- Existing profile: pairing code, shared history/memory/tasks.
+- Invitation codes (`INV-…`) for remote enrollment, separate from pairing codes,
+  single-use, expiring, rate limited, never admin.
+- Administrator switch for new-profile registration.
+
+Still unverified: the wizard's look and feel on hardware (operator confirmation
+pending), and there is no dashboard UI for issuing invitations yet — the
+`scripts/invite.sh` command is the supported path.
+
+## Done — Phase 8.1: native Android MVP
 
 Kotlin + Jetpack Compose client against the existing backend.
 
@@ -43,8 +59,8 @@ was actually observed.
 
 | Phase | Scope |
 | --- | --- |
-| 8.2 | Voice input via Groq Whisper, TTS playback, share-to-HYDRA intent |
-| 8.3 | Push notifications (FCM is out — needs a Google dependency; evaluate UnifiedPush or n8n-driven polling), home-screen widget |
+| 8.3 | Voice input via Groq Whisper, TTS playback, share-to-HYDRA intent |
+| 8.4 | Push notifications (FCM is out — needs a Google dependency; evaluate UnifiedPush or n8n-driven polling), home-screen widget |
 | 9 | Railway skill go-live once PKP PLK activates the key; verify the real response schema before mapping fields |
 | 10 | Postgres 16 → 17, SD → NVMe migration, restore drill |
 | 11 | Provider re-validation cycle: quotas, free-tier drift, capacity independence |

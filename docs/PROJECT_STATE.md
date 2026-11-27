@@ -66,10 +66,25 @@ Live onboarding evidence (2026-11-27, after `31eba7b`):
 | Source tree | `android/` (Kotlin 2.0.21, Compose BOM 2024.10.01, AGP 8.7.3) |
 | Debug build | **BUILD SUCCESSFUL** with Gradle 8.11.1 + JDK 17 + SDK 35 |
 | Artifact | `android/app/build/outputs/apk/debug/app-debug.apk` (17.3 MB) |
-| Version | `0.1.1`, versionCode 2, `net.hydra.assistant`, Android Debug signing key |
+| Version | `0.1.2`, versionCode 3, `net.hydra.assistant`, Android Debug signing key |
 | API flow replay against the Pi | pairing code → onboarding → bootstrap (6 aliases, 12 models) → conversation → SSE `done` (`groq`, `openai/gpt-oss-120b`, 350 tokens) → device revoked |
 | First install on hardware | `0.1.0` on a Samsung device — app ran, paired, history loaded |
 | `0.1.1` install | **NOT VERIFIED YET** — awaiting operator confirmation |
+| `0.1.2` install | **NOT VERIFIED YET** — onboarding wizard not yet seen on hardware |
+
+## Enrollment (Phase 8.2)
+
+| Check | Result |
+| --- | --- |
+| Unit tests | **47 passed** (40 + 7 enrollment contract tests) |
+| Live E2E `scripts/test-enrollment-live.sh` on the Pi | **22 / 22 passed** |
+| LAN code-less enrollment (real LAN client) | `200 via=lan`, `role=user` |
+| Tailnet code-less enrollment | refused (`403 onboarding_requires_code`), forged headers ignored |
+| Invitation reuse / expiry | `400 invalid_or_expired_invite` both |
+| Cross-profile read | `404` |
+| Registration switch closed | `403 registration_closed` |
+| Brute force | `429` after 10 attempts within 15 min |
+| Cleanup | test profiles/devices/invites removed; users back to the pre-test set |
 
 ## Known limitations
 
