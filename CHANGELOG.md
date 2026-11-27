@@ -19,6 +19,9 @@
   Test conversation and device removed afterwards.
 - Not verified: install/runtime on a physical device — none was attached and no
   AVD exists on the build machine. Recorded as an open item, not a PASS.
+- Fixed during the phase: an unanchored `data/` pattern in `.gitignore` silently
+  excluded `android/.../assistant/data/` (Api.kt, Dto.kt, SecureStore.kt), so a
+  fresh clone did not compile. Runtime paths are now anchored (`/data/` etc.).
 
 ## 2026-11-27 — Phase 8.0: onboarding security
 
