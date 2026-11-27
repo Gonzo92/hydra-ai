@@ -71,6 +71,15 @@ Live onboarding evidence (2026-11-27, after `8416a1d`):
 
 ## Known limitations
 
+- **Git object corruption (2026-11-27):** `.git` contains two damaged loose
+  objects — the 2026-11-24/25 revisions of `SECURITY.md` (`b5423be…`) and
+  `api/app/orchestrator.py` (`8fa7630…`), referenced by commits `91c780d`,
+  `c546e6a`, `abff18b`. `HEAD` and the working tree are healthy; only those old
+  revisions are unreadable. Consequence: `git fsck`/`git gc`/`git clone` fail.
+  A full copy of `.git` is archived on the operator machine
+  (`C:\Users\Gozno\OpenCode-Backups\hydra-git-full-20261127.tgz`). Repair option
+  under discussion: rewrite those three commits (changes every SHA from
+  `abff18b` forward) or keep history and sync by tar.
 - PKP PLK railway API key is `PENDING_ACTIVATION` (provider side, HTTP 401).
   No authentication attempts are being spent while it waits.
 - n8n has no owner account registered; `run_approved_workflow` refuses on

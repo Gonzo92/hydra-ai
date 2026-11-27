@@ -81,6 +81,10 @@ the working tree is updated under a running stack.
 
 ## Open items, in priority order
 
+0. **Repository damage** — two old blobs in `.git` are corrupt (see
+   `docs/PROJECT_STATE.md`). Until it is repaired, do not run `git gc`, do not
+   clone the Pi repo, and sync with tar bundles. A git-tarball copy from
+   2026-11-27 is on the operator machine.
 1. **Phase 8.1 Android MVP** — the active task. See `docs/ROADMAP.md`.
 2. Railway go-live when PKP PLK activates the key; verify the real JSON before
    mapping fields.
