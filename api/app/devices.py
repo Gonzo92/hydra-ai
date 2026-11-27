@@ -93,6 +93,89 @@ def list_devices(owner_id: str) -> list[dict]:
 # ------------------------------------------------------------------ enrollment
 
 
+def _setting(key: str, default: bool) -> bool:
+    row = db.fetch_one("SELECT value FROM instance_settings WHERE key = %s", (key,))
+    if not row:
+        return default
+    value = row["value"]
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, dict):
+        return bool(value.get("value", default))
+    return default
+
+
+def set_setting(key: str, value: bool) -> None:
+    import json as _json
+    db.execute(
+        "INSERT INTO instance_settings (key, value) VALUES (%s, %s) "
+        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+        (key, _json.dumps(value)),
+    )
+
+
+def registration_open() -> bool:
+    """Can a *new* profile be created at all? Administrators can close this."""
+    return _setting("registration_open", True)
+
+
+def set_registration_open(value: bool) -> None:
+    set_setting("registration_open", bool(value))
+
+
+INVITE_PREFIX = "INV-"
+
+
+def is_invite_code(code: str) -> bool:
+    return (code or '').strip().upper().startswith(INVITE_PREFIX)
+
+
+def new_invite(created_by: str, *, label: str | None = None, ttl_hours: int = 24) -> dict:
+    """Single-use invitation for a *new* profile (remote onboarding)."""
+    raw = secrets.token_hex(4).upper()
+    code = f"{INVITE_PREFIX}{raw[:4]}-{raw[4:]}"
+    ttl = max(1, min(int(ttl_hours), 24 * 30))
+    db.execute(
+        "INSERT INTO invite_codes (code, created_by, label, role, expires_at) "
+        "VALUES (%s, %s, %s, 'user', now() + %s * interval '1 hour')",
+        (code, created_by, (label or "")[:60], ttl),
+    )
+    row = db.fetch_one("SELECT code, expires_at FROM invite_codes WHERE code = %s", (code,))
+    return {"code": row["code"], "expires_at": row["expires_at"].isoformat(), "ttl_hours": ttl}
+
+
+def redeem_invite(code: str) -> dict | None:
+    """Atomic single-use redemption. The role is always 'user'."""
+    code = (code or "").strip().upper()
+    if not code.startswith(INVITE_PREFIX):
+        return None
+    return db.fetch_one(
+        "UPDATE invite_codes SET used_at = now() "
+        "WHERE code = %s AND used_at IS NULL AND expires_at > now() "
+        "RETURNING code, label, role, expires_at",
+        (code,),
+    )
+
+
+def list_invites(limit: int = 40) -> list[dict]:
+    rows = db.fetch_all(
+        "SELECT code, label, role, created_at, expires_at, used_at FROM invite_codes "
+        "ORDER BY created_at DESC LIMIT %s", (max(1, min(limit, 200)),))
+    for r in rows:
+        for k in ("created_at", "expires_at", "used_at"):
+            r[k] = r[k].isoformat() if r[k] else None
+        r["expired"] = bool(r["expires_at"] and r["expires_at"] < datetime.now(timezone.utc).isoformat())
+    return rows
+
+
+def revoke_invite(code: str) -> bool:
+    row = db.fetch_one("SELECT code FROM invite_codes WHERE code = %s AND used_at IS NULL", (code,))
+    if not row:
+        return False
+    db.execute("DELETE FROM invite_codes WHERE code = %s", (code,))
+    return True
+
+
 def new_pairing_code(owner_id: str, *, role: str = "user", ttl_minutes: int = 10) -> str:
     code = secrets.token_hex(4).upper()
     db.execute(
@@ -115,8 +198,6 @@ def redeem_pairing_code(code: str) -> dict | None:
         (code,),
     )
 
-
-_TRUSTED_PROXY = os.getenv("HYDRA_PROXY_TOKEN", "")
 
 _ORIGINS = {"lan", "tailnet", "unknown"}
 
@@ -150,9 +231,10 @@ def origin(request: Request) -> str:
 
 def _proxy_trusted(request: Request) -> bool:
     """Only trust proxy headers when the caller proves it came through our nginx."""
-    if not _TRUSTED_PROXY:
+    expected = os.getenv("HYDRA_PROXY_TOKEN", "")
+    if not expected:
         return False
-    return request.headers.get("x-hydra-proxy", "") == _TRUSTED_PROXY
+    return request.headers.get("x-hydra-proxy", "") == expected
 
 
 def client_ip(request: Request) -> str:
@@ -164,15 +246,21 @@ def client_ip(request: Request) -> str:
     return peer
 
 
+def onboard_lan_enabled() -> bool:
+    """Administrator switch for code-less onboarding on the household LAN."""
+    return os.getenv("HYDRA_ONBOARD_LAN", "true").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def enrollment_allowed(request: Request) -> bool:
     """Code-less onboarding is limited to the household LAN.
 
     The tailnet is not a household LAN: every tailnet request needs a pairing
-    code, regardless of the source address. This holds even when a tailnet
-    client forges X-Forwarded-For, because the class comes from the transport
-    peer that tailscale serve used (loopback) and not from the header.
+    code or an invitation, regardless of the source address. This holds even
+    when a tailnet client forges X-Forwarded-For, because the class comes from
+    the transport peer that tailscale serve used (loopback) and not from the
+    header.
     """
-    if os.getenv("HYDRA_ONBOARD_LAN", "true").strip().lower() not in {"1", "true", "yes", "on"}:
+    if not onboard_lan_enabled():
         return False
     if origin(request) != "lan":
         return False
@@ -195,7 +283,7 @@ def enrollment_allowed(request: Request) -> bool:
 # ------------------------------------------------------------------ rate limits
 
 _BUCKETS: dict[str, list[float]] = {}
-_LIMITS = {"onboard": (5, 900), "pair": (10, 900)}
+_LIMITS = {"onboard": (5, 900), "pair": (10, 900), "invite": (5, 900)}
 
 
 def rate_limited(bucket: str, identity: str) -> bool:

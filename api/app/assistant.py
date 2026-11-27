@@ -25,6 +25,10 @@ MAX_TOOL_STEPS = 4
 
 CATEGORIES = ("episodic", "semantic", "behavioral", "decision", "project", "procedural")
 
+# Bumped when the mobile client needs a different contract. The client refuses
+# to talk to an incompatible major version instead of failing mysteriously.
+API_VERSION = 2
+
 SYSTEM_PROMPT = (
     "You are HYDRA, a calm and precise personal assistant running on the user's own "
     "hardware. Answer in the user's language. Be concise. Never claim an action was "
@@ -1449,24 +1453,60 @@ async def notifications_test(request: Request):
 
 @router.get("/onboarding/status")
 async def onboarding_status(request: Request):
+    """What a fresh client needs to decide how to enroll."""
     user = auth.current_user(request) or devices.device_user(request)
     if user:
         return {"needs_onboarding": False, "role": user["role"]}
-    return {"needs_onboarding": True, "enrollment_allowed": devices.enrollment_allowed(request)}
+    return {
+        "needs_onboarding": True,
+        "enrollment_allowed": devices.enrollment_allowed(request),
+        "registration_open": devices.registration_open(),
+        "onboard_lan_enabled": devices.onboard_lan_enabled(),
+        "api": {
+            "name": "hydra",
+            "version": API_VERSION,
+            "features": ["device_pairing", "invites", "registration_toggle", "bootstrap"],
+        },
+        "server_time": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 @router.post("/onboarding")
 async def onboarding(request: Request, response: Response, payload: dict = Body(...)):
-    """Create a standard-user profile + device, or attach this device via a code."""
+    """Create a standard-user profile + device, or attach this device via a code.
+
+    Two separate mechanisms, never interchangeable:
+      * invitation code (`INV-…`)  → brand-new profile, always role=user;
+      * pairing code (8 hex)       → this device joins an existing profile.
+    Without a code, a new profile needs an open registration *and* a LAN origin.
+    """
     name = " ".join(str(payload.get("display_name") or "").split())[:40]
     code = str(payload.get("code") or "").strip()
     secure = request.headers.get("x-forwarded-proto", "") == "https"
     label = (request.headers.get("user-agent") or "device")[:80]
+    is_invite = devices.is_invite_code(code)
 
-    bucket = "pair" if code else "onboard"
+    bucket = "invite" if is_invite else ("pair" if code else "onboard")
     if devices.rate_limited(bucket, f"{devices.origin(request)}:{devices.client_ip(request)}"):
         raise HTTPException(status_code=429, detail="rate_limited",
                             headers={"Retry-After": "900"})
+
+    if is_invite:
+        if not devices.registration_open():
+            raise HTTPException(status_code=403, detail={
+                "error": "registration_closed",
+                "detail": "Administrator wyłączył tworzenie nowych profili.",
+            })
+        row = devices.redeem_invite(code)
+        if not row:
+            raise HTTPException(status_code=400, detail="invalid_or_expired_invite")
+        if not name:
+            raise HTTPException(status_code=400, detail="display_name_required")
+        owner_id = _new_profile(name, role="user")  # invites never carry admin
+        device_id, token = devices.create_device(owner_id, label)
+        devices.issue(response, device_id, token, secure=secure)
+        user = db.fetch_one("SELECT username, display_name, role FROM users WHERE id = %s", (owner_id,))
+        return {"ok": True, "user": user, "device_id": device_id, "via": "invite"}
 
     if code:
         row = devices.redeem_pairing_code(code)
@@ -1475,16 +1515,26 @@ async def onboarding(request: Request, response: Response, payload: dict = Body(
         if row["owner_id"]:
             owner_id = str(row["owner_id"])
         else:
+            if not devices.registration_open():
+                raise HTTPException(status_code=403, detail={
+                    "error": "registration_closed",
+                    "detail": "Administrator wyłączył tworzenie nowych profili.",
+                })
             owner_id = _new_profile(name or "Uzytkownik", role="user")
         device_id, token = devices.create_device(owner_id, label)
         devices.issue(response, device_id, token, secure=secure)
         user = db.fetch_one("SELECT username, display_name, role FROM users WHERE id = %s", (owner_id,))
-        return {"ok": True, "user": user, "device_id": device_id}
+        return {"ok": True, "user": user, "device_id": device_id, "via": "pairing"}
 
+    if not devices.registration_open():
+        raise HTTPException(status_code=403, detail={
+            "error": "registration_closed",
+            "detail": "Administrator wyłączył tworzenie nowych profili.",
+        })
     if not devices.enrollment_allowed(request):
         raise HTTPException(status_code=403, detail={
             "error": "onboarding_requires_code",
-            "detail": "Nowe profile można tworzyć tylko w sieci domowej lub z kodem parowania.",
+            "detail": "Nowe profile można tworzyć tylko w sieci domowej lub z kodem zaproszenia.",
         })
     if not name:
         raise HTTPException(status_code=400, detail="display_name_required")
@@ -1492,7 +1542,47 @@ async def onboarding(request: Request, response: Response, payload: dict = Body(
     device_id, token = devices.create_device(owner_id, label)
     devices.issue(response, device_id, token, secure=secure)
     return {"ok": True, "user": {"username": owner_id[:8], "display_name": name, "role": "user"},
-            "device_id": device_id}
+            "device_id": device_id, "via": "lan"}
+
+
+# ------------------------------------------------------------------ enrollment admin
+
+
+@router.get("/admin/enrollment")
+async def get_enrollment(request: Request):
+    auth.require_admin(request)
+    return {
+        "registration_open": devices.registration_open(),
+        "lan_enrollment_enabled": devices.onboard_lan_enabled(),
+        "invites": devices.list_invites(),
+    }
+
+
+@router.put("/admin/enrollment")
+async def put_enrollment(request: Request, payload: dict = Body(...)):
+    auth.require_admin(request)
+    if "registration_open" in payload:
+        devices.set_registration_open(bool(payload["registration_open"]))
+    return {"ok": True, "registration_open": devices.registration_open()}
+
+
+@router.post("/admin/enrollment/invites")
+async def create_invite(request: Request, payload: dict = Body(default={})):
+    admin = auth.require_admin(request)
+    invite = devices.new_invite(
+        str(admin["id"]),
+        label=str(payload.get("label") or "")[:60] or None,
+        ttl_hours=int(payload.get("ttl_hours") or 24),
+    )
+    return {"ok": True, **invite}
+
+
+@router.delete("/admin/enrollment/invites/{code}")
+async def delete_invite(code: str, request: Request):
+    auth.require_admin(request)
+    if not devices.revoke_invite(code.upper()):
+        raise HTTPException(status_code=404, detail="invite not found")
+    return {"ok": True}
 
 
 def _new_profile(display_name: str, role: str = "user") -> str:
@@ -1740,6 +1830,10 @@ async def patch_user(user_id: str, request: Request, payload: dict = Body(...)):
 @router.delete("/users/{user_id}")
 async def delete_user(user_id: str, request: Request):
     admin = auth.require_admin(request)
+    try:
+        uuid.UUID(user_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid user id")
     if user_id == str(admin["id"]):
         raise HTTPException(status_code=400, detail="cannot delete yourself")
     db.execute("DELETE FROM memories WHERE owner_id = %s", (user_id,))

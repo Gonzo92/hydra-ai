@@ -279,6 +279,30 @@ CREATE TABLE IF NOT EXISTS pairing_codes (
     expires_at timestamptz NOT NULL,
     used_at timestamptz
 );
+
+-- Phase 8.2: mobile-first onboarding
+-- Invitation codes are deliberately a separate namespace from pairing codes:
+-- a pairing code attaches a device to an existing profile, an invitation code
+-- creates a brand-new standard-user profile and can never carry admin rights.
+CREATE TABLE IF NOT EXISTS invite_codes (
+    code text PRIMARY KEY,
+    created_by uuid,
+    label text,
+    role text NOT NULL DEFAULT 'user',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    used_by uuid,
+    used_at timestamptz,
+    CONSTRAINT invite_codes_never_admin CHECK (role = 'user')
+);
+CREATE INDEX IF NOT EXISTS invite_codes_created_idx ON invite_codes (created_at DESC);
+
+-- Small key/value store for instance-level switches (registration on/off).
+CREATE TABLE IF NOT EXISTS instance_settings (
+    key text PRIMARY KEY,
+    value jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
 -- Phase 7: personal skills
 CREATE TABLE IF NOT EXISTS skill_configs (
     owner_id uuid NOT NULL,
