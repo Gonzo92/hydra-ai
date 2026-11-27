@@ -1,6 +1,12 @@
 package net.hydra.assistant.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,11 +49,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.hydra.assistant.data.MessageDto
+import net.hydra.assistant.data.MediaAttachmentDto
 import net.hydra.assistant.data.TaskCardDto
 import net.hydra.assistant.vm.AppViewModel
 
@@ -55,6 +66,11 @@ import net.hydra.assistant.vm.AppViewModel
 fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     var modelMenu by remember { mutableStateOf(false) }
+    var viewer by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) vm.attachImage(context, uri) }
     val listState = rememberLazyListState()
     val messages = vm.current?.messages.orEmpty()
     val total = messages.size + if (vm.streaming && vm.draftAssistant.isNotEmpty()) 1 else 0
@@ -179,7 +195,7 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
                         AssistantBubble(
                             text = vm.draftAssistant.ifBlank { "…" },
                             streaming = true,
-                            meta = null,
+                            meta = vm.stageText,
                         )
                     }
                 }
@@ -243,6 +259,40 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
         }
 
         // ---------------------------------------------------------- composer
+        if (vm.pendingAttachments.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                vm.pendingAttachments.forEach { item ->
+                    Box {
+                        val bitmap = vm.imageCache[item.id]
+                        if (bitmap != null) {
+                            Image(
+                                bitmap.asImageBitmap(),
+                                contentDescription = "Załącznik",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                            )
+                        } else {
+                            Box(Modifier.size(64.dp).clip(RoundedCornerShape(10.dp))
+                                .background(Obsidian.SurfaceHigh))
+                        }
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Obsidian.Text)
+                                .clickable { vm.removeAttachment(item.id) },
+                            contentAlignment = Alignment.Center,
+                        ) { Text("×", color = Obsidian.Bg, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
+            }
+        }
         DividerLine()
         Row(
             Modifier
@@ -250,6 +300,23 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Obsidian.SurfaceHigh)
+                    .clickable(enabled = !vm.uploading) {
+                        picker.launch(PickMediaRequest)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (vm.uploading) "…" else "+",
+                    color = Obsidian.Muted,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
                 OutlinedTextField(
                     value = draft,
@@ -280,8 +347,11 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(if (draft.isBlank() && !vm.streaming) Obsidian.SurfaceHigh else Obsidian.Text)
-                    .clickable(enabled = vm.streaming || draft.isNotBlank()) {
+                    .background(
+                        if (draft.isBlank() && vm.pendingAttachments.isEmpty() && !vm.streaming)
+                            Obsidian.SurfaceHigh else Obsidian.Text
+                    )
+                    .clickable(enabled = vm.streaming || draft.isNotBlank() || vm.pendingAttachments.isNotEmpty()) {
                         if (vm.streaming) {
                             vm.stopStreaming()
                         } else {
@@ -294,7 +364,8 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Icon(
                     if (vm.streaming) Icons.Outlined.Stop else Icons.Outlined.ArrowUpward,
                     contentDescription = if (vm.streaming) "Zatrzymaj" else "Wyślij",
-                    tint = if (draft.isBlank() && !vm.streaming) Obsidian.Muted else Obsidian.Bg,
+                    tint = if (draft.isBlank() && vm.pendingAttachments.isEmpty() && !vm.streaming)
+                        Obsidian.Muted else Obsidian.Bg,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -326,13 +397,19 @@ private fun IdentityNotice(lastProvider: String?) {
 private fun MessageBubble(msg: MessageDto, selectedRoute: String?) {
     if (msg.role == "user") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Obsidian.SurfaceHigh)
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Text(msg.content, style = MaterialTheme.typography.bodyLarge, color = Obsidian.Text)
+            Column(horizontalAlignment = Alignment.End) {
+                msg.meta?.attachments.orEmpty().forEach { attachment ->
+                    AttachmentImage(attachment)
+                    Spacer(Modifier.height(6.dp))
+                }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Obsidian.SurfaceHigh)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Text(msg.content, style = MaterialTheme.typography.bodyLarge, color = Obsidian.Text)
+                }
             }
         }
     } else {
@@ -355,7 +432,7 @@ private fun AssistantBubble(text: String, streaming: Boolean, meta: String?) {
         if (meta != null || streaming) {
             Spacer(Modifier.height(8.dp))
             Text(
-                if (streaming) "generowanie…" else "odpowiedział: $meta",
+                if (streaming) (meta ?: "generowanie…") else "odpowiedział: $meta",
                 style = MaterialTheme.typography.labelSmall,
                 color = Obsidian.Dim,
             )
@@ -485,3 +562,52 @@ private fun ProposalCard(name: String, trigger: String?, onApprove: () -> Unit, 
         }
     }
 }
+
+@Composable
+private fun AttachmentImage(attachment: MediaAttachmentDto) {
+    val vm: net.hydra.assistant.vm.AppViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    var expanded by remember { mutableStateOf(false) }
+    val bitmap = vm.imageCache[attachment.id]
+    if (bitmap == null) {
+        Box(
+            Modifier
+                .widthIn(max = 220.dp)
+                .height(140.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Obsidian.SurfaceHigh)
+        )
+        return
+    }
+    Image(
+        bitmap.asImageBitmap(),
+        contentDescription = "Obraz w wiadomości",
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+            .widthIn(max = 240.dp)
+            .aspectRatio(bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1))
+            .clip(RoundedCornerShape(16.dp))
+            .clickable { expanded = true },
+    )
+    if (expanded) {
+        Dialog(onDismissRequest = { expanded = false }) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Obsidian.Bg)
+                    .clickable { expanded = false },
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap.asImageBitmap(),
+                    contentDescription = "Podgląd obrazu",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+private val PickMediaRequest = PickVisualMediaRequest(
+    ActivityResultContracts.PickVisualMedia.ImageOnly
+)

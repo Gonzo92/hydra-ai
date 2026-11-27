@@ -356,3 +356,21 @@ CREATE TABLE IF NOT EXISTS automation_runs (
     finished_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS automation_runs_idx ON automation_runs (automation_id, id DESC);
+
+
+-- Phase 10: per-user media for multimodal messages
+CREATE TABLE IF NOT EXISTS media (
+    id uuid PRIMARY KEY,
+    owner_id uuid NOT NULL,
+    mime text NOT NULL,
+    size_bytes integer NOT NULL,
+    width integer,
+    height integer,
+    sha256 text NOT NULL,
+    path text NOT NULL,
+    original_name text,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS media_owner_idx ON media (owner_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS media_owner_digest_idx ON media (owner_id, sha256);
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS meta jsonb;

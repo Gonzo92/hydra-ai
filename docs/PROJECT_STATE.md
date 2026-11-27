@@ -132,6 +132,21 @@ Live onboarding evidence (2026-11-27, after `31eba7b`):
 Known: free-tier provider latency dominates and swings by seconds between runs;
 n=20 samples are indicative, not a guarantee.
 
+## Multimodal (Phase 10, part 1)
+
+| Check | Result |
+| --- | --- |
+| Stage events | `context`, `routing`, `generating`, `skill` — Android + web |
+| Cold first message | 24 622 ms → **13 ms** (warm-up + greeting skip) |
+| Image upload / fetch | owner-scoped, 415 on bad MIME, dedupe by SHA-256 |
+| EXIF / metadata | stripped; a planted `tEXt` chunk does not survive |
+| Vision turn | `nvidia/nemotron-3.5-super-vl:free` → "Czerwony" |
+| History | attachment persisted in `messages.meta` |
+| APK | `0.1.4`, versionCode 5 |
+| Tests | 66 unit · 13/13 personal context · 6/6 media |
+
+Not implemented yet: image generation, STT, TTS, voice mode, camera capture.
+
 ## Known limitations
 
 - **Git object corruption — repaired 2026-11-27.** Two loose objects in `.git`

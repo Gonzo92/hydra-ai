@@ -16,3 +16,4 @@ node_modules/
 
 # built APKs and other local artefacts
 artifacts/
+/media/

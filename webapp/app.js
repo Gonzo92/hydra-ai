@@ -264,7 +264,17 @@ async function send() {
         if (!line) continue;
         let obj;
         try { obj = JSON.parse(line.slice(6)); } catch { continue; }
-        if (obj.type === "chunk") {
+        if (obj.type === "stage") {
+          const labels = {
+            context: "przygotowuję kontekst",
+            routing: "wybieram model",
+            generating: "generuję odpowiedź",
+            skill: "narzędzie HYDRA",
+            done: "gotowe",
+          };
+          const ms = obj.ms ? ` (${obj.ms} ms)` : "";
+          $("#stream-meta").textContent = (labels[obj.stage] || obj.stage) + ms;
+        } else if (obj.type === "chunk") {
           assistant.content += obj.text;
           updateStreamingBubble(assistant.content);
         } else if (obj.type === "message") {

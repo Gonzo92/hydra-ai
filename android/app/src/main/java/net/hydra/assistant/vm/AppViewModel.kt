@@ -1,6 +1,9 @@
 package net.hydra.assistant.vm
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,6 +28,7 @@ import net.hydra.assistant.data.ConversationDto
 import net.hydra.assistant.data.DevicesDto
 import net.hydra.assistant.data.EnrollmentDto
 import net.hydra.assistant.data.InviteDto
+import net.hydra.assistant.data.MediaAttachmentDto
 import net.hydra.assistant.data.MessageDto
 import net.hydra.assistant.data.OnboardingStatusDto
 import net.hydra.assistant.data.RailwayDto
@@ -73,6 +77,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var streaming by mutableStateOf(false)
         private set
+    /** Last real processing stage reported by the server (never invented). */
+    var stageText by mutableStateOf<String?>(null)
+        private set
     var draftAssistant by mutableStateOf("")
         private set
     /** Verified routing metadata of the last answer: provider + concrete model. */
@@ -84,6 +91,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var taskCards by mutableStateOf<List<TaskCardDto>>(emptyList())
         private set
     var proposals by mutableStateOf<List<AutomationProposalDto>>(emptyList())
+        private set
+
+    /** Images attached to the next message (already uploaded, owner-scoped). */
+    var pendingAttachments by mutableStateOf<List<MediaAttachmentDto>>(emptyList())
+        private set
+    var uploading by mutableStateOf(false)
+        private set
+    /** Decoded images for the conversation, keyed by media id. */
+    var imageCache by mutableStateOf<Map<String, Bitmap>>(emptyMap())
         private set
 
     var automations by mutableStateOf<List<AutomationDto>>(emptyList())
@@ -317,6 +333,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         identityClaim = false
         taskCards = emptyList()
         proposals = emptyList()
+        stageText = null
         viewModelScope.launch {
             try {
                 val detail = api.conversation(id)
@@ -324,6 +341,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // cached response or an older build must not leak them either.
                 val visible = detail.messages.filter { it.role != "tool" && it.kind != "tool" }
                 current = detail.copy(messages = visible)
+                visible.forEach { m ->
+                    (m.meta?.attachments.orEmpty()).forEach { a -> loadImage(a.id) }
+                }
                 detail.conversation.model?.let { if (it.isNotBlank()) selectedModel = it }
             } catch (e: Exception) {
                 message = describe(e)
@@ -331,14 +351,66 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun attachImage(context: android.content.Context, uri: Uri) {
+        viewModelScope.launch {
+            uploading = true
+            message = null
+            try {
+                val resolver = context.contentResolver
+                val mime = resolver.getType(uri) ?: "image/jpeg"
+                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Nie mogę odczytać pliku")
+                if (bytes.size > 8 * 1024 * 1024) {
+                    message = "Obraz jest za duży (limit 8 MB)."
+                    return@launch
+                }
+                val uploaded = api.uploadMedia(bytes, mime)
+                pendingAttachments = pendingAttachments + MediaAttachmentDto(
+                    id = uploaded.id, mime = uploaded.mime,
+                    width = uploaded.width, height = uploaded.height,
+                )
+                loadImage(uploaded.id)
+            } catch (e: Exception) {
+                message = describe(e)
+            } finally {
+                uploading = false
+            }
+        }
+    }
+
+    fun clearAttachments() {
+        pendingAttachments = emptyList()
+    }
+
+    fun removeAttachment(id: String) {
+        pendingAttachments = pendingAttachments.filterNot { it.id == id }
+    }
+
+    fun loadImage(mediaId: String) {
+        if (imageCache.containsKey(mediaId)) return
+        viewModelScope.launch {
+            try {
+                val bytes = api.mediaBytes(mediaId)
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bitmap != null) imageCache = imageCache + (mediaId to bitmap)
+            } catch (_: Exception) {
+                // A missing image must not break the conversation.
+            }
+        }
+    }
+
     fun send(text: String) {
         val id = currentId ?: return
-        if (text.isBlank() || streaming) return
+        if ((text.isBlank() && pendingAttachments.isEmpty()) || streaming) return
+        val outgoing = pendingAttachments
         val optimistic = current?.messages.orEmpty() + MessageDto(
             id = -System.currentTimeMillis(),
             role = "user",
-            content = text.trim(),
+            content = text.trim().ifBlank { "Co widać na załączonym obrazie?" },
+            meta = if (outgoing.isEmpty()) null else
+                net.hydra.assistant.data.MessageMetaDto(attachments = outgoing),
         )
+        pendingAttachments = emptyList()
         current = current?.copy(messages = optimistic)
         draftAssistant = ""
         streaming = true
@@ -348,8 +420,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
         streamJob = viewModelScope.launch {
             try {
-                api.streamMessage(id, text.trim(), selectedModel) { event ->
+                api.streamMessage(id, text.trim(), selectedModel,
+                    outgoing.map { it.id }) { event ->
                     when (event) {
+                        is SseEvent.Stage -> stageText = stageLabel(event.stage, event.ms)
                         is SseEvent.Chunk -> draftAssistant += event.text
                         is SseEvent.Message -> draftAssistant = event.content
                         is SseEvent.Done -> {
@@ -358,6 +432,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 .joinToString(" · ")
                                 .ifBlank { null }
                             identityClaim = event.identityClaim
+                            stageText = null
                             taskCards = event.tasks
                             if (event.automations.isNotEmpty()) {
                                 proposals = event.automations
@@ -389,6 +464,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (e !is kotlinx.coroutines.CancellationException) message = describe(e)
             } finally {
                 streaming = false
+                stageText = null
                 loadConversations()
             }
         }
@@ -667,6 +743,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 message = describe(e)
             }
         }
+    }
+
+    private fun stageLabel(stage: String, ms: Int): String = when (stage) {
+        "context" -> "przygotowuję kontekst (${ms} ms)"
+        "routing" -> "wybieram model (${ms} ms)"
+        "generating" -> "generuję odpowiedź"
+        "skill" -> "narzędzie HYDRA (${ms} ms)"
+        "done" -> "gotowe"
+        else -> stage
     }
 
     private fun describe(e: Exception): String = when (e) {

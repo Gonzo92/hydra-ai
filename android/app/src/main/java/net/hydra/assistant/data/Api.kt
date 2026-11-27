@@ -20,6 +20,7 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -222,16 +223,41 @@ class Api(private val store: SecureStore) {
 
     // ------------------------------------------------------------------ streaming chat
 
+    suspend fun uploadMedia(bytes: ByteArray, mime: String, name: String = "image"): MediaUploadDto =
+        withContext(Dispatchers.IO) {
+            val fileBody = bytes.toRequestBody(mime.toMediaType())
+            val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+                .addFormDataPart("file", name, fileBody)
+                .build()
+            val request = Request.Builder().url(url("/assistant/api/media")).post(body).build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw apiError(response)
+                json.decodeFromString<MediaUploadDto>(response.body?.string().orEmpty())
+            }
+        }
+
+    suspend fun mediaBytes(mediaId: String): ByteArray = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url("/assistant/api/media/$mediaId")).get().build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw apiError(response)
+            response.body?.bytes() ?: ByteArray(0)
+        }
+    }
+
     suspend fun streamMessage(
         conversationId: String,
         text: String,
         model: String,
+        attachments: List<String> = emptyList(),
         onEvent: (SseEvent) -> Unit,
     ) = withContext(Dispatchers.IO) {
         val body = buildJsonObject {
             put("content", text)
             put("model", model)
             put("stream", true)
+            if (attachments.isNotEmpty()) {
+                put("attachments", JsonArray(attachments.map { JsonPrimitive(it) }))
+            }
         }.toString()
         val request = Request.Builder()
             .url(url("/assistant/api/conversations/$conversationId/messages"))
@@ -266,6 +292,10 @@ class Api(private val store: SecureStore) {
     private fun parseEvent(payload: String): SseEvent = try {
         val obj = json.parseToJsonElement(payload).jsonObject
         when (obj["type"]?.jsonPrimitive?.contentOrNull) {
+            "stage" -> SseEvent.Stage(
+                stage = obj["stage"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                ms = obj["ms"]?.jsonPrimitive?.intOrNull ?: 0,
+            )
             "chunk" -> SseEvent.Chunk(obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty())
             "message" -> SseEvent.Message(obj["content"]?.jsonPrimitive?.contentOrNull.orEmpty())
             "done" -> SseEvent.Done(

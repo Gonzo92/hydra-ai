@@ -79,6 +79,20 @@ def _in_cooldown(state: dict | None) -> bool:
     return state["cooldown_until"] > now()
 
 
+_KEY_CACHE: dict[str, tuple[float, str | None]] = {}
+
+
+def _cached_key(provider_id: str, ttl: float = 120.0) -> str | None:
+    """Decrypting a provider key on every request is wasted CPU."""
+    now = time.time()
+    hit = _KEY_CACHE.get(provider_id)
+    if hit and now - hit[0] < ttl:
+        return hit[1]
+    value = stored_key(provider_id)
+    _KEY_CACHE[provider_id] = (now, value)
+    return value
+
+
 def candidates_for(alias: str, *, state: dict[str, dict] | None = None,
                    only: str | None = None,
                    include_synthetic: bool | None = None,
@@ -101,7 +115,7 @@ def candidates_for(alias: str, *, state: dict[str, dict] | None = None,
         st = state.get(provider.id, {})
         enabled = st.get("enabled", True)
         cooldown = _in_cooldown(st)
-        key = stored_key(provider.id) if provider.needs_key else None
+        key = _cached_key(provider.id) if provider.needs_key else None
         for model in provider.models:
             if only and f"{provider.id}/{model.id}" != only:
                 continue
@@ -122,7 +136,12 @@ def candidates_for(alias: str, *, state: dict[str, dict] | None = None,
 
     for cand in ok:
         mkey = f"{cand.provider.id}/{cand.model.id}"
-        cand.headroom = quota.counter_utilisation(cand.provider, cand.model).get("headroom")
+        if prefer_fast:
+            # latency decides first; a per-model quota query per candidate is
+            # pure overhead on the short-turn fast path
+            cand.headroom = None
+        else:
+            cand.headroom = quota.counter_utilisation(cand.provider, cand.model).get("headroom")
         cand.mkey = mkey  # type: ignore[attr-defined]
 
     def score(cand: Candidate):

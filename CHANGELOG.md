@@ -1,5 +1,44 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 10 (part 1): stages, media, vision
+
+**P0 — real processing states**
+
+- The backend now emits `{"type":"stage"}` frames only *after* a step actually
+  finished: `context`, `routing`, `generating`, `skill`. Both clients render
+  them; nothing is invented. `routing` measures provider connect, which is why
+  it looked like "routing is slow".
+- Measuring the stages found the real first-message stall: `context` was
+  **24 622 ms** because the embedding model loaded on the first request. The
+  model is now warmed in the background at startup and greetings skip memory
+  retrieval entirely → cold `context` is **13 ms**.
+- Cancelling a stream now persists the partial answer with a `…[przerwane]`
+  marker instead of leaving the user message unanswered.
+- Fast turns skip the per-candidate quota query (headroom is only a tie-breaker)
+  and provider keys are memoised for 2 minutes.
+
+**P1 — typed content**
+
+`messages.meta` (jsonb) carries attachments; the API returns it in history, so
+images survive reloads and sync across devices. Old rows are untouched.
+
+**P2 — image understanding (verified live)**
+
+- Per-user `media` table + private directory, owner-scoped fetch, SHA-256
+  dedupe, 8 MB cap, 40 MP cap, MIME allow-list.
+- EXIF stripped without re-encoding (JPEG APP1, PNG eXIf/tEXt chunks) — verified
+  that a planted `Comment` chunk does not survive.
+- Attachments force `hydra-vision`; images are inlined as data URLs for
+  providers that cannot fetch private URLs. No eligible model → explicit 503.
+- Android: photo picker, preview with remove, attachment-only messages, images in
+  bubbles, full-screen viewer. APK 0.1.4.
+
+Live evidence: 128×128 red PNG uploaded, `nvidia/nemotron-3.5-super-vl:free`
+answered "Czerwony", attachment persisted in history (6/6 checks).
+
+**Not done in this pass (next):** image generation, speech-to-text,
+text-to-speech, voice mode, camera capture, web attachment UI.
+
 ## 2026-11-27 — Personal context, deterministic skills, stream integrity
 
 **Why HYDRA asked for a station it already knew**

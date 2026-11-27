@@ -12,7 +12,7 @@ from datetime import datetime
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import assistant, auth, automations, crypto, orchestrator, reporting, system, tasks
+from . import assistant, auth, automations, crypto, embeddings, orchestrator, reporting, system, tasks
 from .config import settings
 from .db import db
 from .registry import registry
@@ -63,6 +63,14 @@ async def lifespan(app: FastAPI):
     worker = asyncio.create_task(tasks.worker_loop())
     consolidator = asyncio.create_task(assistant.consolidation_loop())
     skills_loop = asyncio.create_task(_skills_scheduler())
+    # The first embedding call loads an ONNX model (~20 s on this Pi). Do it in
+    # the background at boot so the first user message never pays for it.
+    async def _warm_embeddings():
+        try:
+            await asyncio.to_thread(embeddings.available)
+        except Exception:  # noqa: BLE001
+            pass
+    asyncio.create_task(_warm_embeddings())
     automation_loop = asyncio.create_task(automations.scheduler_loop())
     try:
         yield

@@ -40,6 +40,30 @@ data class ConversationDto(
 @Serializable
 data class ConversationListDto(val conversations: List<ConversationDto> = emptyList())
 
+
+@Serializable
+data class MediaAttachmentDto(
+    val id: String = "",
+    val mime: String = "",
+    val width: Int? = null,
+    val height: Int? = null,
+    val url: String? = null,
+)
+
+@Serializable
+data class MediaUploadDto(
+    val id: String = "",
+    val mime: String = "",
+    val width: Int? = null,
+    val height: Int? = null,
+    val reused: Boolean = false,
+)
+
+@Serializable
+data class MessageMetaDto(
+    val attachments: List<MediaAttachmentDto> = emptyList(),
+)
+
 @Serializable
 data class MessageDto(
     val id: Long = 0,
@@ -49,6 +73,7 @@ data class MessageDto(
     val provider: String? = null,
     val tokens: Int? = null,
     val kind: String? = null,
+    val meta: MessageMetaDto? = null,
     @SerialName("created_at") val createdAt: String? = null,
 )
 
@@ -251,6 +276,7 @@ data class TaskCardDto(
 
 /** One parsed server-sent event from the chat stream. */
 sealed interface SseEvent {
+    data class Stage(val stage: String, val ms: Int) : SseEvent
     data class Chunk(val text: String) : SseEvent
     data class Message(val content: String) : SseEvent
     data class Done(

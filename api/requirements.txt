@@ -9,3 +9,4 @@ cryptography>=43,<47
 fastembed>=0.4,<1
 pywebpush>=2.0,<3
 tzdata
+python-multipart>=0.0.9

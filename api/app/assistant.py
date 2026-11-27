@@ -10,13 +10,14 @@ import json
 import os
 import re
 import secrets
+import time
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Body, HTTPException, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Body, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
 
-from . import auth, automations, devices, embeddings, notify, orchestrator, quota, reporting, sanitize, skills, web
+from . import auth, automations, devices, embeddings, media, notify, orchestrator, quota, reporting, sanitize, skills, web
 from .db import db
 
 router = APIRouter(prefix="/assistant/api", tags=["assistant"])
@@ -127,7 +128,7 @@ def _messages(conv_id: str, limit: int = 200, include_tools: bool = False,
     """
     where = "" if include_tools else " AND role <> 'tool' AND (kind IS NULL OR kind <> 'tool')"
     rows = db.fetch_all(
-        "SELECT id, role, content, model, provider, tokens, kind, created_at "
+        "SELECT id, role, content, model, provider, tokens, kind, created_at, meta "
         "FROM messages WHERE conversation_id = %s" + where + " ORDER BY id ASC LIMIT %s",
         (conv_id, limit),
     )
@@ -151,11 +152,12 @@ def _messages(conv_id: str, limit: int = 200, include_tools: bool = False,
 
 
 def _add_message(conv_id: str, role: str, content: str, *, model=None, provider=None,
-                 tokens=None, kind="message") -> int:
+                 tokens=None, kind="message", meta=None) -> int:
     row = db.fetch_one(
-        "INSERT INTO messages (conversation_id, role, content, model, provider, tokens, kind) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
-        (conv_id, role, content, model, provider, tokens, kind),
+        "INSERT INTO messages (conversation_id, role, content, model, provider, tokens, kind, meta) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+        (conv_id, role, content, model, provider, tokens, kind,
+         json.dumps(meta) if meta else None),
     )
     db.execute(
         "UPDATE conversations SET updated_at = now(), message_count = message_count + 1 WHERE id = %s",
@@ -251,7 +253,10 @@ def _memories_for(owner: str, query: str = "", limit: int = 6, project: str | No
 
 def _build_context(conv: dict, user_text: str, owner: str) -> tuple[list[dict], list[dict]]:
     history = _messages(conv["id"], MAX_CONTEXT_MESSAGES)
-    mems = _memories_for(owner, user_text, project=conv.get("project"))
+    # A greeting carries no retrievable intent; running embeddings on it only
+    # adds latency. Memory still loads for real questions.
+    simple = bool(GREETING_RE.match(user_text or "")) or len((user_text or "").strip()) < 12
+    mems = [] if simple else _memories_for(owner, user_text, project=conv.get("project"))
     msgs: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
     behavior = _pref(owner, "behavior")
     if behavior:
@@ -717,6 +722,15 @@ GREETING_RE = re.compile(r"^\s*(cze[sś][cć]|hej|hello|hi|dzie[nń] dobry|dobry
                          re.IGNORECASE)
 
 
+def _stage(name: str, ms: float) -> bytes:
+    """One truthful progress frame: emitted only after the step has finished."""
+    return (f"data: {json.dumps({'type': 'stage', 'stage': name, 'ms': int(ms)}, ensure_ascii=False)}\n\n").encode()
+
+
+def _ms_since(start: float) -> float:
+    return (time.perf_counter() - start) * 1000
+
+
 def _fmt_departure(dep: dict) -> str:
     expected = dep.get("expected_departure") or ""
     when = expected[11:16] if len(expected) >= 16 else "??:??"
@@ -952,6 +966,38 @@ def _enforce_cap(owner: str) -> None:
 # ------------------------------------------------------------------ routes
 
 
+# ------------------------------------------------------------------ media
+
+@router.post("/media")
+async def upload_media(request: Request, file: UploadFile = File(...)):
+    owner = _uid(request)
+    raw = await file.read()
+    stored = media.store(owner, raw, (file.content_type or "").split(";")[0].strip().lower(),
+                         file.filename)
+    return {"ok": True, **stored, "quota": media.quota_state(owner)}
+
+
+@router.get("/media/{media_id}")
+async def fetch_media(media_id: str, request: Request):
+    owner = _uid(request)
+    row = media.get(owner, media_id)
+    return FileResponse(media.path_of(row), media_type=row["mime"],
+                        headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.get("/media")
+async def list_media(request: Request):
+    owner = _uid(request)
+    rows = db.fetch_all(
+        "SELECT id, mime, width, height, size_bytes, created_at FROM media "
+        "WHERE owner_id = %s ORDER BY created_at DESC LIMIT 100", (owner,))
+    for row in rows:
+        row["id"] = str(row["id"])
+        row["url"] = f"/assistant/api/media/{row['id']}"
+        row["created_at"] = row["created_at"].isoformat()
+    return {"media": rows, "quota": media.quota_state(owner)}
+
+
 @router.get("/bootstrap")
 async def bootstrap(request: Request):
     user = auth.require_user(request)
@@ -1080,8 +1126,19 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
     owner = str(user["id"])
     conv = _conv(conv_id, owner)
     text = str(payload.get("content") or "").strip()
-    if not text:
+    attachment_ids = payload.get("attachments") or []
+    if not isinstance(attachment_ids, list):
+        raise HTTPException(status_code=400, detail="attachments must be a list")
+    attachment_ids = [str(a) for a in attachment_ids][:4]
+    attachments = []
+    for media_id in attachment_ids:
+        row = media.get(owner, media_id)
+        attachments.append({"id": str(row["id"]), "mime": row["mime"],
+                            "width": row["width"], "height": row["height"]})
+    if not text and not attachments:
         raise HTTPException(status_code=400, detail="content is required")
+    if not text:
+        text = "Co widać na załączonym obrazie?"
     _enforce_cap(owner)
     model = str(payload.get("model") or conv["model"] or "hydra-auto")
     stream = bool(payload.get("stream", True))
@@ -1091,8 +1148,11 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
     if model != conv["model"]:
         db.execute("UPDATE conversations SET model = %s WHERE id = %s", (model, conv_id))
 
+    if attachments:
+        model = "hydra-vision"
     mode = str(payload.get("mode") or "chat")
-    user_mid = _add_message(conv_id, "user", text)
+    user_mid = _add_message(conv_id, "user", text,
+                            meta={"attachments": attachments} if attachments else None)
     sources: list[dict] = []
     if mode == "research":
         queued = _tool_research(owner, {"topic": text}, priority)
@@ -1115,6 +1175,7 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
             sources = []
             messages.insert(1, {"role": "system", "content":
                                 f"Web search failed ({type(exc).__name__}). Say so; do not invent sources."})
+    _t_request = time.perf_counter()
     deterministic = _deterministic_reply(owner, conv, text)
     if deterministic is not None:
         mid = _add_message(conv_id, "assistant", deterministic["content"],
@@ -1131,6 +1192,7 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
             return {**reply, "context_memories": []}
 
         async def deterministic_gen():
+            yield _stage("skill", _ms_since(_t_request))
             yield (f"data: {json.dumps({'type': 'message', 'content': reply['content']}, ensure_ascii=False)}\n\n").encode()
             yield (f"data: {json.dumps({'type': 'done', **reply, 'identity_claim': False, 'mode': 'chat', 'temporary': bool(conv.get('temporary'))}, ensure_ascii=False)}\n\n").encode()
 
@@ -1138,6 +1200,17 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     messages, used_memories = _build_context(conv, text, owner)
+    if attachments:
+        parts = [{"type": "text", "text": text}]
+        for item in attachments:
+            if str(item["mime"]).startswith("image/"):
+                parts.append({"type": "image_url",
+                              "image_url": {"url": media.as_data_url(owner, item["id"])}})
+        if messages and messages[-1].get("role") == "user":
+            messages[-1] = {"role": "user", "content": parts}
+        else:
+            messages.append({"role": "user", "content": parts})
+    _context_ms = _ms_since(_t_request)
     priority = str(payload.get("priority") or "normal")
 
     def done_payload(res: dict) -> dict:
@@ -1177,6 +1250,7 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
     async def gen():
         full: list[str] = []
         final: dict = {}
+        stored = False
         try:
             if _wants_tools(text):
                 result = await _tool_loop(owner, conv, messages, model, text, user_mid)
@@ -1185,12 +1259,15 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
                 yield f"data: {json.dumps(done_payload(result), ensure_ascii=False)}\n\n".encode()
                 return
             alias, only = orchestrator.resolve_alias(model)
+            yield _stage("context", _context_ms)
+            _t_route = time.perf_counter()
             prefer_fast = len(text) < 240 and priority != "background" and only is None
             chunk_iter = await orchestrator.stream(
                 {"model": model, "messages": messages, "max_tokens": int(payload.get("max_tokens") or 900)},
                 alias, "assistant", uuid.uuid4().hex, only=only, priority=priority,
                 user_id=owner, prefer_fast=prefer_fast,
             )
+            yield _stage("routing", _ms_since(_t_route))
             first_wait = float(os.getenv("HYDRA_TTFT_TIMEOUT", "15"))
             idle_wait = float(os.getenv("HYDRA_STREAM_IDLE_TIMEOUT", "20"))
             iterator = chunk_iter.__aiter__()
@@ -1222,6 +1299,8 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
                         continue
                     delta = ((obj.get("choices") or [{}])[0].get("delta") or {}).get("content")
                     if delta:
+                        if not full:
+                            yield _stage("generating", _ms_since(_t_request))
                         full.append(delta)
                         yield f"data: {json.dumps({'type': 'chunk', 'text': delta}, ensure_ascii=False)}\n\n".encode()
                     if obj.get("hydra"):
@@ -1240,6 +1319,8 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
                     obj = json.loads(tail[6:])
                     delta = ((obj.get("choices") or [{}])[0].get("delta") or {}).get("content")
                     if delta:
+                        if not full:
+                            yield _stage("generating", _ms_since(_t_request))
                         full.append(delta)
                         yield f"data: {json.dumps({'type': 'chunk', 'text': delta}, ensure_ascii=False)}\n\n".encode()
                     if obj.get("hydra"):
@@ -1283,10 +1364,21 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
                 content = content.rstrip() + "\n\n…[odpowiedź przerwana limitem modelu]"
             mid = _add_message(conv_id, "assistant", content, model=final.get("model"),
                                provider=final.get("provider"), tokens=final.get("tokens")) if content else None
+            stored = mid is not None
             res = {"content": content, "provider": final.get("provider"), "model": final.get("model"),
                    "tokens": final.get("tokens"), "message_id": mid}
             after(res)
             yield f"data: {json.dumps(done_payload(res), ensure_ascii=False)}\n\n".encode()
+        except asyncio.CancelledError:
+            # The client went away (stop button, closed app). Keep what was
+            # generated so the conversation is not silently unanswered.
+            partial = "".join(full).strip()
+            if partial and not stored:
+                _add_message(conv_id, "assistant",
+                             partial + "\n\n…[przerwane]",
+                             model=final.get("model"), provider=final.get("provider"),
+                             tokens=final.get("tokens"))
+            raise
         except HTTPException as exc:
             detail = exc.detail if isinstance(exc.detail, dict) else {"error": str(exc.detail)}
             yield f"data: {json.dumps({'type': 'error', 'error': detail}, ensure_ascii=False)}\n\n".encode()
