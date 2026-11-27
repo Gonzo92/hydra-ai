@@ -17,6 +17,7 @@ _vapid = {"private": os.getenv("VAPID_PRIVATE_KEY", ""), "public": os.getenv("VA
           "subject": os.getenv("VAPID_SUBJECT", "mailto:admin@hydra.local")}
 
 KINDS = {
+    "reminder": "Przypomnienie",
     "task_completed": "Zadanie zakończone",
     "task_failed": "Zadanie nie powiodło się",
     "task_approval": "Zadanie wymaga zgody",

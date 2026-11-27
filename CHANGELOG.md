@@ -1,5 +1,45 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 11.1: native delivery verified on the device
+
+**First attempt failed and why**
+
+`SCHEDULE_EXACT_ALARM` was declared but not granted on Android 13+ (`cmd appops
+get … SCHEDULE_EXACT_ALARM` → *Default mode: default*). The alarm was registered
+as an inexact `RTC_WAKEUP` and Doze deferred it while the phone was locked; the
+notification row stayed `delivered_at = NULL`.
+
+**Fix**
+
+- Declared `USE_EXACT_ALARM`, which is auto-granted for reminder-style apps:
+  `USE_EXACT_ALARM: granted=true`.
+- Alarm margin raised from 20 s to 45 s, because the server scheduler ticks every
+  30 s and could create the notification after the alarm had already fired.
+- Reminders now carry `kind="reminder"`, so they land in the **Przypomnienia**
+  channel instead of "Zadania".
+- The receiver logs `HYDRA_NOTIFY: alarm fired` / `alarm sync done`, so delivery
+  is observable instead of assumed.
+
+**Measured on the SM-S952B, screen locked, app backgrounded**
+
+| Event | Time |
+| --- | --- |
+| Reminder created („wyniósł śmieci”, +2 min) | 15:13:44 |
+| `schedule at=… exact=true` | 15:13:47 |
+| `alarm fired` | 15:16:04.859 |
+| `alarm sync done` | 15:16:05.032 |
+| notification row created | 15:16:11 |
+| notification posted (second alarm, `hydra-13`) | 15:16:10–15 |
+| `delivered_at` | 15:16:15 |
+
+Alarm-to-sync latency **173 ms**; notification row to system post **≤ 5 s**.
+Pending backlog drained to 0. Notification visible on the lock screen
+(`LockNotifManager` / `PluginAODManager` events).
+
+**Still not verified:** reboot, airplane mode with Tailscale off, recent-apps
+removal, and battery impact. Manual acknowledgement is stored (`ack` endpoint).
+
+
 ## 2026-11-27 — Phase 11: native notification delivery
 
 **Architecture (docs/DECISIONS.md D17)**

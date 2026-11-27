@@ -230,6 +230,21 @@ Not implemented yet: image generation, STT, TTS, voice mode, camera capture.
 | Physical delivery | **NOT VERIFIED** — device dropped off ADB before install |
 
 
+
+## Notification delivery (Phase 11) — verified
+
+| Check | Result |
+| --- | --- |
+| Architecture | exact local alarm + server-authoritative sync (D17) |
+| Exact alarms | `USE_EXACT_ALARM: granted=true`, `exact=true` in the log |
+| Locked screen, app in background | notification posted and visible |
+| Alarm → sync latency | **173 ms** |
+| Notification row → system post | ≤ 5 s |
+| Pending backlog | 0 |
+| Channels | reminders / tasks / alerts; reminders now use their own |
+| Not yet tested | reboot, offline, recent-apps removal, battery |
+
+
 ## Known limitations
 
 - **Git object corruption — repaired 2026-11-27.** Two loose objects in `.git`

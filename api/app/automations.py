@@ -440,7 +440,8 @@ def run_now(owner: str, automation_id: str, *, manual: bool = False) -> dict:
     if last.get("ok") and not last.get("skip_notification") and last.get("summary"):
         destination = (spec.get("notify") or {}).get("in_app", True)
         if destination:
-            res = notify.notify(owner, "task_completed", spec.get("name") or "Automatyzacja",
+            kind = "reminder" if spec.get("skill") == "reminder" else "task_completed"
+            res = notify.notify(owner, kind, spec.get("name") or "Automatyzacja",
                                 str(last["summary"])[:400], url="/app/#automations",
                                 ref=f"automation-{automation_id}")
             delivered = bool(res.get("ok"))

@@ -66,6 +66,11 @@ object NativeNotifications {
         else -> CHANNEL_TASKS
     }
 
+    fun exactAllowed(context: Context): Boolean = runCatching {
+        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
+            (context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true)
+    }.getOrDefault(false)
+
     fun canPost(context: Context): Boolean =
         NotificationManagerCompat.from(context).areNotificationsEnabled()
 
@@ -127,8 +132,9 @@ object NativeNotifications {
         }
         val at = runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
             .getOrNull() ?: return
-        val trigger = (at + 20_000L).coerceAtLeast(System.currentTimeMillis() + 5_000L)
+        val trigger = (at + 45_000L).coerceAtLeast(System.currentTimeMillis() + 5_000L)
         val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
+        android.util.Log.i("HYDRA_NOTIFY", "schedule at=$trigger exact=$exact")
         runCatching {
             if (exact) {
                 manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pending)
@@ -149,10 +155,14 @@ object NativeNotifications {
 /** Wakes for one sync when the scheduled time arrives. */
 class NotificationAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        android.util.Log.i("HYDRA_NOTIFY", "alarm fired")
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 NativeNotifications.syncNow(context)
+                android.util.Log.i("HYDRA_NOTIFY", "alarm sync done")
+            } catch (e: Throwable) {
+                android.util.Log.w("HYDRA_NOTIFY", "alarm sync failed: ${e.javaClass.simpleName}")
             } finally {
                 pending.finish()
             }
