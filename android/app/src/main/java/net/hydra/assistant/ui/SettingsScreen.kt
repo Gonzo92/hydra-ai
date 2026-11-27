@@ -188,6 +188,45 @@ fun SettingsScreen(vm: AppViewModel, onOpenAdmin: () -> Unit = {}) {
                     )
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Automatyczne przerywanie (niedostępne)",
+                            style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted,
+                        )
+                        Text(
+                            "Wymaga sprawnego AEC. Na tym telefonie mikrofon jest wyciszany " +
+                                "podczas odtwarzania — używaj przycisku Przerwij.",
+                            style = MaterialTheme.typography.labelSmall, color = Obsidian.Dim,
+                        )
+                    }
+                    Switch(
+                        checked = false,
+                        enabled = false,
+                        onCheckedChange = { },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Obsidian.Bg, checkedTrackColor = Obsidian.Text,
+                            uncheckedThumbColor = Obsidian.Muted,
+                            uncheckedTrackColor = Obsidian.SurfaceHigh,
+                        ),
+                    )
+                }
+                if (vm.bargeInEnabled) {
+                    Text(
+                        "Czułość przerwania: ${"%.1f".format(vm.bargeSensitivity)}×",
+                        style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted,
+                    )
+                    Slider(
+                        value = vm.bargeSensitivity,
+                        onValueChange = { vm.updateBargeSensitivity(it) },
+                        valueRange = 0.6f..1.6f,
+                        steps = 4,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Obsidian.Text, activeTrackColor = Obsidian.Text,
+                            inactiveTrackColor = Obsidian.SurfaceHigh,
+                        ),
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Długość odpowiedzi",
                         style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted,

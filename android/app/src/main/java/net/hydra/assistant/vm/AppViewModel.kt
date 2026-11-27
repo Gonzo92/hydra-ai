@@ -95,6 +95,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var ttsVoice by mutableStateOf(store.get(KEY_TTS_VOICE))
         private set
+    var bargeInEnabled by mutableStateOf(store.get(KEY_BARGE) == "1")
+        private set
+    var bargeSensitivity by mutableStateOf((store.get(KEY_BARGE_SENS) ?: "1.0").toFloat())
+        private set
     var voiceLength by mutableStateOf(store.get(KEY_VOICE_LENGTH) ?: "normal")
         private set
 
@@ -129,6 +133,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateTtsVoice(name: String?) {
         ttsVoice = name
         if (name.isNullOrBlank()) store.remove(KEY_TTS_VOICE) else store.put(KEY_TTS_VOICE, name)
+    }
+
+    fun updateBargeIn(value: Boolean) {
+        bargeInEnabled = value
+        store.put(KEY_BARGE, if (value) "1" else "0")
+    }
+
+    fun updateBargeSensitivity(value: Float) {
+        bargeSensitivity = value.coerceIn(0.6f, 1.6f)
+        store.put(KEY_BARGE_SENS, bargeSensitivity.toString())
     }
 
     fun updateVoiceLength(value: String) {
@@ -887,5 +901,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_VAD_SILENCE = "voice_vad_silence"
         private const val KEY_TTS_VOICE = "voice_tts_name"
         private const val KEY_VOICE_LENGTH = "voice_length"
+        private const val KEY_BARGE = "voice_barge_in"
+        private const val KEY_BARGE_SENS = "voice_barge_sens"
     }
 }

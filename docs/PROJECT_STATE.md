@@ -191,6 +191,18 @@ Not implemented yet: image generation, STT, TTS, voice mode, camera capture.
 | TTFT | p50 2 269 ms / p95 2 579 ms (free-tier providers) |
 
 
+
+## Barge-in (Phase 10.5 — blocked)
+
+| Check | Result |
+| --- | --- |
+| AEC available on SM-S952B | yes, and it engages |
+| AEC + VOICE_COMMUNICATION capture | peak 4–83/32767 — effectively muted |
+| VOICE_RECOGNITION capture | rms 55–439, peak 114–1301 — usable |
+| Voice interruption | **not working**; VAD window lands on noise |
+| Fallback | manual "Przerwij" button; switch disabled with explanation |
+
+
 ## Known limitations
 
 - **Git object corruption — repaired 2026-11-27.** Two loose objects in `.git`

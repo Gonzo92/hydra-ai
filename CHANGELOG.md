@@ -1,5 +1,50 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 10.5: barge-in investigation (not delivered)
+
+**Goal:** interrupt HYDRA by voice, without a button.
+
+**What was built and measured**
+
+- `AudioEngine`: AudioRecord 16 kHz PCM, 20 ms frames, 16 s ring buffer,
+  pre-roll, local RMS/peak detection — no audio leaves the device until an
+  utterance is complete.
+- AEC/NS probing: `AcousticEchoCanceler.isAvailable()=true`,
+  `NoiseSuppressor.isAvailable()=true` on the SM-S952B, and both really engage
+  (`EffectPreProcessing: createSessionAcoustic Echo Canceler`).
+- Continuous capture with a sensitivity setting, an echo-calibrated threshold and
+  a state machine (LISTENING / TRANSCRIBING / THINKING / SPEAKING / INTERRUPTED).
+
+**What the device showed**
+
+| Source | Capture while idle | Result |
+| --- | --- | --- |
+| `VOICE_COMMUNICATION` + AEC + NS | peak 4–83 of 32767 (≈ −52 dBFS) | unusable: the effects silence the input |
+| `VOICE_RECOGNITION`, no effects | rms 55–439, peak 114–1301, level 7–37 | usable |
+
+With `VOICE_RECOGNITION` the detector fires on ambient noise before the user
+starts speaking, so the captured window lands on silence and the transcript is
+empty or wrong ("it no longer hears what I say"). With `VOICE_COMMUNICATION` the
+microphone is effectively muted, which is why barge-in never triggered at all.
+
+**Decision**
+
+Voice barge-in is **not delivered** on this hardware. Rather than ship a
+half-working loop that breaks recognition, the validated 0.1.8 pipeline is
+restored (MediaRecorder for each turn, streaming TTS, deterministic skills) and
+the automatic-interruption switch is disabled with an explanation in the UI.
+Manual **Przerwij** remains the supported interruption path.
+
+**Kept from this phase:** nothing else changed — streaming sentence-level TTS,
+voice settings, adaptive end-of-speech, time/date skills and the measured
+latency all remain as validated in 10.4.
+
+**Next step if barge-in is still wanted:** WebRTC APM (AEC3) processing a raw
+`UNPROCESSED`/`VOICE_RECOGNITION` stream locally, which does not depend on the
+vendor effect chain; that needs a native dependency and a benchmark on the
+device before it can be claimed.
+
+
 ## 2026-11-27 — Phase 10.4: streaming speech, adaptive VAD, context
 
 **Streaming speech (P0)**
