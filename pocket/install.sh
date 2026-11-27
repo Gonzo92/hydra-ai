@@ -276,6 +276,15 @@ ln -sfn "$HYDRA_SRC/pocket/service/run" "$SERVICE_DIR/run"
 chmod +x "$HYDRA_SRC/pocket/service/run"
 touch "$SERVICE_DIR/down"
 
+# Termux:Boot only sees scripts that sit in ~/.termux/boot with mode 700. The
+# app itself must be opened once after installation, otherwise Android keeps it
+# in "not launched" state and never delivers the boot broadcast.
+BOOT_DIR="$TERMUX_HOME/.termux/boot"
+mkdir -p "$BOOT_DIR"
+cp "$HYDRA_SRC/pocket/boot.sh" "$BOOT_DIR/hydra.sh"
+chmod 700 "$BOOT_DIR/hydra.sh"
+log "installed autostart script: $BOOT_DIR/hydra.sh (open Termux:Boot once)"
+
 # --------------------------------------------------------------------------
 # 8. Final validation and next steps.
 # --------------------------------------------------------------------------
