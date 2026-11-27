@@ -95,7 +95,7 @@ PASS  n8n can read /v1/usage with its own scoped key
 4. **litellm and n8n did not return after `systemctl restart docker`** — clean
    exit (0) is not restarted by `unless-stopped`. They were started again with
    `docker compose up -d` / `--profile automation up -d n8n`.
-5. **The self-signed TLS private key was accidentally committed** in `69cf513`
+5. **The self-signed TLS private key was accidentally committed** in `1a82fea`
    because `certs/` was not ignored. It was removed from the index, `certs/` was
    added to `.gitignore`, and the certificate was **rotated** (new fingerprint
    `23:5A:BF:D9:…:6F:58`); TLS returned 200 afterwards. The old key still exists

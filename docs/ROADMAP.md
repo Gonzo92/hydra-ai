@@ -13,13 +13,13 @@ here is a promise; it is the current order of work.
 | 4 | Account-aware zero-cost policy, per-model quota engine, atomic reservations, workloads/priorities | — |
 | 5 | Assistant: conversations, streaming, memory (6 categories), tasks, Obsidian PWA | — |
 | 5.1 | Multi-user isolation, argon2 roles, usage caps, memory consolidation | — |
-| 5.2 | Local multilingual embeddings + hybrid retrieval | `5f624f5` |
-| 5.3 | Desktop sidebar, typography, composer polish, screenshots | `b5610c3` |
-| 5.5 | Passwordless device onboarding, pairing codes, revocation, admin-only privileges | `9be2e09` |
+| 5.2 | Local multilingual embeddings + hybrid retrieval | `b7aa223` |
+| 5.3 | Desktop sidebar, typography, composer polish, screenshots | `ab64f6a` |
+| 5.5 | Passwordless device onboarding, pairing codes, revocation, admin-only privileges | `f4b3589` |
 | 6 | Web intelligence: search, page extraction, SSRF guards, deep research | — |
-| 7 / 7.1 | Skill registry + Railway (PKP PLK) skill, per-user routes, briefings | `7611f56`, `d9f1a49` |
-| 7.2 | Tailscale serve (3 paths), static install, power independence, clean-boot checkpoint | `78f9281`, `a20b125`, `c5aebc3` |
-| 8.0 | Onboarding origin hardening, atomic pairing codes, enforced rate limits, proxy token out of git | `8416a1d` |
+| 7 / 7.1 | Skill registry + Railway (PKP PLK) skill, per-user routes, briefings | `835f756`, `ae619e8` |
+| 7.2 | Tailscale serve (3 paths), static install, power independence, clean-boot checkpoint | `d0fc7ec`, `0c5c539`, `2852328` |
+| 8.0 | Onboarding origin hardening, atomic pairing codes, enforced rate limits, proxy token out of git | `31eba7b` |
 
 ## Now — Phase 8.1: native Android MVP
 

@@ -91,7 +91,7 @@ operator action, because background jobs must not eat the interactive quota.
 
 The onboarding gate used to derive the client IP from `X-Forwarded-For`, which a
 tailnet client can forge; combined with `set_real_ip_from 127.0.0.1` this could
-turn a tailnet request into an apparent LAN request. Fixed in `8416a1d`:
+turn a tailnet request into an apparent LAN request. Fixed in `31eba7b`:
 nginx classifies the request from `$realip_remote_addr` (the real TCP peer) into
 `lan` / `tailnet` / `unknown`, forwards it as `X-Hydra-Origin`, overwrites any
 inbound copy of that header, and the API trusts it only together with the proxy

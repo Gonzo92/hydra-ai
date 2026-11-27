@@ -1,6 +1,6 @@
 # HYDRA — verified project state
 
-Checkpoint: commit `8416a1d`, 2026-11-27.
+Checkpoint: commit `31eba7b`, 2026-11-27.
 Anything below is verified by a command, not assumed. Numbers are a snapshot.
 
 ## Runtime
@@ -48,7 +48,7 @@ Anything below is verified by a command, not assumed. Numbers are a snapshot.
 | `api/tests` unit + security (pytest, in `hydra-api:local`) | **29 passed** |
 | Onboarding security live checks (LAN / tailnet / forged headers) | **pass**, see `TESTS` below |
 
-Live onboarding evidence (2026-11-27, after `8416a1d`):
+Live onboarding evidence (2026-11-27, after `31eba7b`):
 
 | Scenario | Response |
 | --- | --- |
@@ -71,15 +71,17 @@ Live onboarding evidence (2026-11-27, after `8416a1d`):
 
 ## Known limitations
 
-- **Git object corruption (2026-11-27):** `.git` contains two damaged loose
-  objects — the 2026-11-24/25 revisions of `SECURITY.md` (`b5423be…`) and
-  `api/app/orchestrator.py` (`8fa7630…`), referenced by commits `91c780d`,
-  `c546e6a`, `abff18b`. `HEAD` and the working tree are healthy; only those old
-  revisions are unreadable. Consequence: `git fsck`/`git gc`/`git clone` fail.
-  A full copy of `.git` is archived on the operator machine
-  (`C:\Users\Gozno\OpenCode-Backups\hydra-git-full-20261127.tgz`). Repair option
-  under discussion: rewrite those three commits (changes every SHA from
-  `abff18b` forward) or keep history and sync by tar.
+- **Git object corruption — repaired 2026-11-27.** Two loose objects in `.git`
+  (the 2026-11-24/25 revisions of `SECURITY.md` and `api/app/orchestrator.py`)
+  were damaged at the storage layer and could not be inflated. `HEAD` and the
+  working tree were always intact; `git fsck`/`gc`/`clone` failed because of the
+  historical blobs. The three affected commits were rewritten with the nearest
+  good file revisions, and every commit SHA from the root forward changed.
+  `git fsck` is clean, `git clone` from the Pi works. Old → new SHA map:
+  `docs/HISTORY.md`. The pre-rewrite `.git` is archived on the operator machine
+  (`C:\Users\Gozno\OpenCode-Backups\hydra-git-full-20261127.tgz`). Underlying
+  cause: SD-card storage, not git. Watch for repeat corruption and migrate to
+  NVMe before trusting the card with long-lived history.
 - PKP PLK railway API key is `PENDING_ACTIVATION` (provider side, HTTP 401).
   No authentication attempts are being spent while it waits.
 - n8n has no owner account registered; `run_approved_workflow` refuses on

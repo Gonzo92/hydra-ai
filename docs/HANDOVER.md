@@ -1,6 +1,6 @@
 # HYDRA — handover checkpoint
 
-Last verified: 2026-11-27, commit `8416a1d`, all six containers healthy.
+Last verified: 2026-11-27, commit `31eba7b`, all six containers healthy.
 
 If you are a new session, read in this order: `docs/PROJECT_CONTEXT.md` →
 `docs/PROJECT_STATE.md` → this file → `AGENTS.md`. Then run the two commands in
