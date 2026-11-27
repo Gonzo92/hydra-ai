@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
-from . import auth, devices, embeddings, notify, orchestrator, quota, reporting, sanitize, skills, web
+from . import auth, automations, devices, embeddings, notify, orchestrator, quota, reporting, sanitize, skills, web
 from .db import db
 
 router = APIRouter(prefix="/assistant/api", tags=["assistant"])
@@ -38,14 +38,36 @@ SYSTEM_PROMPT = (
     "Never state which model or vendor you are: HYDRA routes each request to a different "
     "free model and the verified provider/model is attached to every answer as metadata. "
     "If asked, say that you do not identify as a specific model and point to that metadata. "
-    "Never print tool calls, tool arguments or tool results as text; use the tools silently."
+    "Never print tool calls, tool arguments or tool results as text; use the tools silently. "
+    "When the user asks for something recurring (daily trains, a morning digest, monitoring a "
+    "page, a reminder), call propose_automation instead of promising it. A proposal only runs "
+    "after the user approves it, and you must say so."
 )
 
 TASK_KEYWORDS = re.compile(
     r"\b(zadanie|utw[oó]rz zadanie|stw[oó]rz zadanie|monitoruj|przypomnij|zaplanuj|w tle|"
-    r"task|schedule|monitor|remind)\b",
+    r"automat\w*|cykliczn\w*|codziennie|co dzie[ńn]|co tydzie[ńn]|powiadom|sprawdzaj|"
+    r"task|schedule|monitor|remind|every day|daily|notify)\b",
     re.IGNORECASE,
 )
+
+# A recurring request plus a concrete cadence: strong enough to force the
+# proposal tool once, so a chatty model cannot silently answer with prose.
+AUTOMATION_INTENT = re.compile(
+    r"(codziennie|co dzie[ńn]|co tydzie[ńn]|cykliczn|every ?day|daily|every week|"
+    r"co \d+ ?(min|godzin)|every \d+ ?(min|hour))",
+    re.IGNORECASE,
+)
+AUTOMATION_GOAL = re.compile(
+    r"(powiadom|przypomnij|sprawdzaj|monitoruj|notify|remind|check|monitor|"
+    r"poci[aą]gi|trains|news|wiadomo[sś]ci|stron[eę]|website)",
+    re.IGNORECASE,
+)
+
+
+def _wants_automation(text: str) -> bool:
+    return bool(AUTOMATION_INTENT.search(text or "") and AUTOMATION_GOAL.search(text or ""))
+
 
 SECRET_RE = re.compile(
     r"(sk-[A-Za-z0-9_\-]{12,}|gsk_[A-Za-z0-9]{12,}|AIza[0-9A-Za-z_\-]{20,}|"
@@ -860,6 +882,7 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
             # this, so scrubbed tool JSON never survives in the transcript.
             "content": content,
             "tasks": res.get("tasks") or [],
+            "automations": res.get("automations") or [],
             "failed_tools": res.get("failed_tools") or [],
             "identity_claim": sanitize.detect_identity_claim(content),
             "mode": mode, "sources": sources,
@@ -959,6 +982,7 @@ async def _tool_loop(owner: str, conv: dict, messages: list[dict], model: str,
     trace: list[dict] = []
     used_tools: list[str] = []
     created_tasks: list[dict] = []
+    created_automations: list[dict] = []
     failed: list[dict] = []
     provider = model_used = None
     tokens_total = 0
@@ -974,7 +998,8 @@ async def _tool_loop(owner: str, conv: dict, messages: list[dict], model: str,
                          kind="tool")
         return {"content": content, "provider": provider, "model": model_used,
                 "tokens": tokens_total, "message_id": mid, "tools": used_tools,
-                "tasks": created_tasks, "failed_tools": failed}
+                "tasks": created_tasks, "automations": created_automations,
+                "failed_tools": failed}
 
     for _step in range(MAX_TOOL_STEPS):
         alias, only = orchestrator.resolve_alias(model)
@@ -998,6 +1023,50 @@ async def _tool_loop(owner: str, conv: dict, messages: list[dict], model: str,
         msg = ((data.get("choices") or [{}])[0].get("message") or {})
         calls = msg.get("tool_calls") or []
 
+        if not calls and _step == 0 and _wants_automation(text):
+            # Deterministic second attempt: the user clearly asked for a
+            # recurring job, so require the proposal instead of prose.
+            try:
+                forced = await orchestrator.complete(
+                    {"model": model, "messages": working, "tools": TOOL_SCHEMAS,
+                     "tool_choice": {"type": "function",
+                                     "function": {"name": "propose_automation"}},
+                     "max_tokens": 600},
+                    alias, "assistant", uuid.uuid4().hex, only=only,
+                    priority="normal", user_id=owner,
+                )
+                msg = ((forced.get("choices") or [{}])[0].get("message") or {})
+                calls = msg.get("tool_calls") or []
+                tokens_total += int((forced.get("usage") or {}).get("total_tokens") or 0)
+                if calls:
+                    data = forced
+            except HTTPException:
+                calls = []
+
+        if not calls and _wants_automation(text):
+            # Last resort: the model ignored the forced tool. Build the proposal
+            # deterministically so the user still gets an approvable card.
+            draft = automations.draft_from_text(owner, text)
+            if draft:
+                outcome = _execute_tool(owner, "propose_automation", draft)
+                trace.append({"tool": "propose_automation", "args": draft,
+                              "ok": outcome.get("ok"), "error": outcome.get("error"),
+                              "result": outcome.get("result")})
+                used_tools.append("propose_automation")
+                if outcome.get("ok"):
+                    result = outcome.get("result") or {}
+                    created_automations.append({
+                        "id": str(result.get("proposal_id") or ""),
+                        "name": result.get("name"), "trigger": result.get("trigger"),
+                        "skill": result.get("skill"), "status": "proposed",
+                    })
+                    content = (msg.get("content") or "").strip()
+                    prefix = ("Zaproponowałem automatyzację na podstawie Twojej prośby. "
+                              "Zatwierdź ją poniżej, aby zaczęła działać.")
+                    return finish((content + "\n\n" + prefix).strip() if content else prefix)
+                failed.append({"tool": "propose_automation",
+                               "error": outcome.get("error") or "invalid_spec"})
+
         if not calls:
             return finish(msg.get("content") or "")
 
@@ -1016,6 +1085,16 @@ async def _tool_loop(owner: str, conv: dict, messages: list[dict], model: str,
                 card = _created_task_card(name, outcome)
                 if card:
                     created_tasks.append(card)
+                if name == "propose_automation":
+                    proposal = {
+                        "id": str((outcome.get("result") or {}).get("proposal_id") or ""),
+                        "name": (outcome.get("result") or {}).get("name"),
+                        "trigger": (outcome.get("result") or {}).get("trigger"),
+                        "skill": (outcome.get("result") or {}).get("skill"),
+                        "status": "proposed",
+                    }
+                    if proposal["id"]:
+                        created_automations.append(proposal)
             else:
                 failed.append({"tool": name, "error": outcome.get("error")})
             working.append({"role": "tool", "tool_call_id": call.get("id"),
@@ -1585,6 +1664,36 @@ async def delete_invite(code: str, request: Request):
     return {"ok": True}
 
 
+@router.get("/admin/devices")
+async def admin_devices(request: Request):
+    """Every device of every profile, so an administrator can revoke a lost phone."""
+    auth.require_admin(request)
+    rows = db.fetch_all(
+        "SELECT d.id, d.label, d.created_at, d.last_seen, d.revoked, "
+        "u.username, u.display_name, u.role "
+        "FROM devices d JOIN users u ON u.id = d.owner_id "
+        "ORDER BY d.revoked, d.last_seen DESC NULLS LAST, d.created_at DESC LIMIT 200")
+    for row in rows:
+        row["id"] = str(row["id"])
+        for key in ("created_at", "last_seen"):
+            row[key] = row[key].isoformat() if row[key] else None
+    return {"devices": rows}
+
+
+@router.delete("/admin/devices/{device_id}")
+async def admin_revoke_device(device_id: str, request: Request):
+    auth.require_admin(request)
+    try:
+        uuid.UUID(device_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid device id")
+    row = db.fetch_one("SELECT id FROM devices WHERE id = %s", (device_id,))
+    if not row:
+        raise HTTPException(status_code=404, detail="device not found")
+    db.execute("UPDATE devices SET revoked = true WHERE id = %s", (device_id,))
+    return {"ok": True}
+
+
 def _new_profile(display_name: str, role: str = "user") -> str:
     uid = uuid.uuid4()
     base = re.sub(r"[^a-z0-9]+", "-", display_name.lower()).strip("-")[:20] or "user"
@@ -1749,6 +1858,13 @@ def _tool_railway(owner: str, args: dict, priority: str = "normal") -> dict:
 
 
 TOOLS["railway_departures"] = _tool_railway
+
+TOOLS.update({
+    "propose_automation": automations.tool_propose,
+    "list_automations": automations.tool_list,
+    "control_automation": automations.tool_control,
+})
+TOOL_SCHEMAS.extend(automations.TOOL_SCHEMAS)
 _RAILWAY_SCHEMA = {"type": "function", "function": {}}
 _RAILWAY_SCHEMA["function"]["name"] = "railway_departures"
 _RAILWAY_SCHEMA["function"]["description"] = "Next real departures for the user's saved route. Never invent train data."

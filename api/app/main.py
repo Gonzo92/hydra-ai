@@ -12,7 +12,7 @@ from datetime import datetime
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import assistant, auth, crypto, orchestrator, reporting, system, tasks
+from . import assistant, auth, automations, crypto, orchestrator, reporting, system, tasks
 from .config import settings
 from .db import db
 from .registry import registry
@@ -63,6 +63,7 @@ async def lifespan(app: FastAPI):
     worker = asyncio.create_task(tasks.worker_loop())
     consolidator = asyncio.create_task(assistant.consolidation_loop())
     skills_loop = asyncio.create_task(_skills_scheduler())
+    automation_loop = asyncio.create_task(automations.scheduler_loop())
     try:
         yield
     finally:
@@ -73,6 +74,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="HYDRA Gateway", version="0.2.0", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(assistant.router)
+app.include_router(automations.ROUTER)
 
 
 # --------------------------------------------------------------------------- health

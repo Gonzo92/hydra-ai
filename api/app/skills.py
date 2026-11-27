@@ -3,7 +3,6 @@
 No LLM inference is used for retrieval, formatting or scheduling. Every value
 carries provenance and a freshness stamp; unknown data stays unknown.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -254,32 +253,6 @@ def search_stations(query: str) -> dict:
             "retrieved_at": datetime.now(timezone.utc).isoformat()}
 
 
-def _operations(from_id: str, page_size: int = 200) -> tuple[dict, dict]:
-    """Real-time executions for one station, including full routes."""
-    key = railway_key()
-    if not key:
-        raise SkillError("credentials_required", "PLK API key is not configured.")
-    ok, window = _rate_ok()
-    if not ok:
-        raise SkillError("rate_limited", window or "")
-    with httpx.Client(timeout=20, headers={"X-API-Key": key, "Accept": "application/json"}) as c:
-        r = c.get(f"{BASE}/api/v1/operations",
-                  params={"stations": str(from_id), "fullRoutes": "true", "withPlanned": "true",
-                          "pageSize": page_size})
-    limits = {"hourly_remaining": r.headers.get("X-RateLimit-Hourly-Remaining"),
-              "daily_remaining": r.headers.get("X-RateLimit-Daily-Remaining")}
-    if r.status_code == 401:
-        raise _auth_error(r)
-    if r.status_code == 429:
-        raise SkillError("upstream_rate_limited", r.headers.get("retry-after", ""))
-    if r.status_code >= 400:
-        raise SkillError("upstream_error", f"{r.status_code}")
-    try:
-        return r.json(), limits
-    except Exception:  # noqa: BLE001
-        raise SkillError("upstream_invalid_json")
-
-
 def _route_stops(train: dict) -> list[dict]:
     for key in ("stations", "route", "stops", "points"):
         value = train.get(key)
@@ -294,106 +267,218 @@ def _stop_dt(stop: dict, planned_key: str, actual_key: str) -> tuple[datetime | 
     return planned, actual
 
 
-def _direct_departures(trains: list[dict], from_id: str, to_id: str, limit: int) -> list[dict]:
-    """Keep only trains that stop at `to_id` AFTER `from_id`. No invented values."""
-    out: list[dict] = []
-    for train in trains:
-        stops = _route_stops(train)
-        if not stops:
-            continue
-        idx_from = next((i for i, s in enumerate(stops) if str(s.get("stationId") or s.get("sid")) == str(from_id)), None)
-        idx_to = next((i for i, s in enumerate(stops) if str(s.get("stationId") or s.get("sid")) == str(to_id)), None)
-        if idx_from is None or idx_to is None or idx_to <= idx_from:
-            continue
-        dep = stops[idx_from]
-        arr = stops[idx_to]
-        planned_dep, actual_dep = _stop_dt(dep, "plannedDeparture", "actualDeparture")
-        planned_arr, actual_arr = _stop_dt(arr, "plannedArrival", "actualArrival")
-        delay = dep.get("departureDelayMinutes")
-        if delay is None:
-            delay = dep.get("ddm")
-        carrier = train.get("carrier") or train.get("carrierCode") or train.get("carrierName")
-        out.append({
-            "train": train.get("trainNumber") or train.get("number") or train.get("orderId"),
-            "carrier": carrier,
-            "planned_departure": planned_dep.isoformat() if planned_dep else None,
-            "expected_departure": (actual_dep or planned_dep).isoformat() if (actual_dep or planned_dep) else None,
-            "planned_arrival": planned_arr.isoformat() if planned_arr else None,
-            "expected_arrival": (actual_arr or planned_arr).isoformat() if (actual_arr or planned_arr) else None,
-            "delay_minutes": int(delay) if isinstance(delay, (int, float)) else None,
-            "cancelled": bool(train.get("cancelled") or train.get("isCancelled")),
-            "platform": dep.get("departurePlatform") or dep.get("dpl") or dep.get("departureTrack"),
-            "minutes_until": None,
-            "realtime": bool(actual_dep),
+"""Replacement block for skills.py: real PKP PLK schedules + operations."""
+
+import json
+from datetime import datetime, timedelta
+
+# ---------------------------------------------------------------- helpers
+
+def _station_id(name: str) -> str | None:
+    """Resolve a station name to its PLK id, cached for a week.
+
+    PLK matches on the full station name ("Ursus" alone returns nothing, while
+    "Warszawa Ursus" returns three stations), so the configured route must use
+    the official name. We cache the id to keep briefings at two API calls.
+    """
+    key = f"stn:{_norm(name)}"
+    cached = cache_get(key, 7 * 24 * 3600)
+    if cached and cached.get("id"):
+        return str(cached["id"])
+    data = search_stations(name)
+    station = _pick_station(data["stations"], name)
+    if not station:
+        return None
+    cache_put(key, {"id": station["id"], "name": station["name"]})
+    return str(station["id"])
+
+
+def _at(day: str, hhmmss: str | None) -> datetime | None:
+    """PLK sends wall-clock times without an offset; they are Europe/Warsaw."""
+    if not hhmmss:
+        return None
+    text = str(hhmmss)
+    if "T" in text:
+        return _parse_dt(text)
+    try:
+        hh, mm, ss = (int(part) for part in text.split(":")[:3])
+    except (ValueError, TypeError):
+        return None
+    date = datetime.fromisoformat(day).date()
+    return datetime(date.year, date.month, date.day, hh, mm, ss, tzinfo=WARSAW)
+
+
+def _scheduled_routes(from_id: str, to_id: str, day: str) -> tuple[list[dict], dict]:
+    """Planned timetable rows for one day, with carriers and categories."""
+    data = _api_get("/api/v1/schedules", {
+        "fromStations": from_id, "toStations": to_id,
+        "dateFrom": day, "dateTo": day,
+        "fullRoute": "false", "dictionaries": "true",
+    })
+    return data.get("routes") or [], data.get("dictionaries") or {}
+
+
+def _operations_live(from_id: str) -> tuple[dict[tuple[int, str], dict], dict]:
+    """Real-time executions for one station, keyed by orderId.
+
+    The `since` parameter of this endpoint is a dataVersion UUID, not a time, so
+    it is not used here: we fetch the day and match rows against the planned
+    timetable by orderId.
+    """
+    key = railway_key()
+    if not key:
+        raise SkillError("credentials_required", "PLK API key is not configured.")
+    ok, window = _rate_ok()
+    if not ok:
+        raise SkillError("rate_limited", window or "")
+    with httpx.Client(timeout=20, headers={"X-API-Key": key, "Accept": "application/json"}) as c:
+        r = c.get(f"{BASE}/api/v1/operations", params={
+            "stations": str(from_id),
+            "fullRoutes": "true",
+            "withPlanned": "true",
+            "pageSize": 500,
         })
-    return out
-
-
-def _departure_view(item: dict, now: datetime) -> dict:
-    """Fixture view: same shape as live data, nothing invented."""
-    planned = _parse_dt(item.get("plannedDeparture"))
-    actual = _parse_dt(item.get("actualDeparture"))
-    expected = actual or planned
-    delay = item.get("delayMinutes")
-    if delay is None and actual and planned:
-        delay = int((actual - planned).total_seconds() // 60)
-    return {
-        "train": item.get("trainNumber") or item.get("number"),
-        "carrier": item.get("carrier"),
-        "planned_departure": planned.isoformat() if planned else None,
-        "expected_departure": expected.isoformat() if expected else None,
-        "planned_arrival": (_parse_dt(item.get("plannedArrival")).isoformat()
-                            if _parse_dt(item.get("plannedArrival")) else None),
-        "expected_arrival": (_parse_dt(item.get("actualArrival")).isoformat()
-                             if _parse_dt(item.get("actualArrival")) else None),
-        "delay_minutes": int(delay) if isinstance(delay, (int, float)) else None,
-        "cancelled": bool(item.get("cancelled")),
-        "platform": item.get("platform"),
-        "minutes_until": _minutes_until(expected, now),
-        "realtime": bool(actual),
+    limits = {
+        "hourly_remaining": r.headers.get("x-ratelimit-hourly-remaining"),
+        "daily_remaining": r.headers.get("x-ratelimit-daily-remaining"),
+        "hourly_limit": r.headers.get("x-ratelimit-hourly-limit"),
+        "daily_limit": r.headers.get("x-ratelimit-daily-limit"),
     }
+    if r.status_code == 401:
+        raise _auth_error(r)
+    if r.status_code == 429:
+        raise SkillError("upstream_rate_limited", r.headers.get("retry-after", ""))
+    if r.status_code >= 400:
+        raise SkillError("upstream_error", str(r.status_code))
+    try:
+        body = r.json()
+    except Exception:  # noqa: BLE001
+        raise SkillError("upstream_invalid_json")
+    # orderId repeats every day, so the key must include operatingDate or a
+    # train from two days ago would satisfy today's lookup.
+    index: dict[tuple[int, str], dict] = {}
+    for train in body.get("trains") or []:
+        order_id = train.get("orderId")
+        operating = str(train.get("operatingDate") or "")[:10]
+        if order_id is not None and operating:
+            index[(int(order_id), operating)] = train
+    return index, limits
+
+
+def _stop_of(train: dict, station_id: str) -> dict | None:
+    for stop in train.get("stations") or []:
+        if str(stop.get("stationId")) == str(station_id):
+            return stop
+    return None
+
+
+# ---------------------------------------------------------------- departures
 
 def departures(from_name: str, to_name: str, count: int = 2, route_label: str | None = None,
                fixture: list | None = None) -> dict:
     now = datetime.now(WARSAW)
     cache_key = f"dep:{_norm(from_name)}:{_norm(to_name)}:{count}"
-    cached = cache_get(cache_key, 60)
+    cached = cache_get(cache_key, 45)
     if cached:
         return cached
 
     limits: dict = {}
+    meta: dict = {}
     if fixture is not None:
-        views, source, meta = [_departure_view(i, now) for i in fixture], "fixture", {"verified": False,
-                                                                                       "note": "Test fixture, not live data."}
+        views = [_departure_view(item, now) for item in fixture]
+        source = "fixture"
+        meta = {"verified": False, "note": "Test fixture, not live data."}
     else:
-        try:
-            a = search_stations(from_name)
-            b = search_stations(to_name)
-        except SkillError as exc:
-            return _unavailable(exc, cache_key, from_name, to_name, route_label)
-        sa = _pick_station(a["stations"], from_name)
-        sb = _pick_station(b["stations"], to_name)
-        if not sa or not sb:
+        from_id = _station_id(from_name)
+        to_id = _station_id(to_name)
+        if not from_id or not to_id:
             return {"available": False, "reason": "station_not_found",
                     "from": from_name, "to": to_name,
                     "sources": [{"type": "plk_pdp", "status": "station_not_found"}],
                     "generated_at": now.isoformat()}
         try:
-            raw, limits = _operations(sa["id"], 200)
+            routes, dictionaries = _scheduled_routes(from_id, to_id, now.date().isoformat())
+            live, limits = _operations_live(from_id)
         except SkillError as exc:
             return _unavailable(exc, cache_key, from_name, to_name, route_label)
-        trains = raw.get("trains") or raw.get("operations") or raw.get("data") or []
-        views = _direct_departures(trains, sa["id"], sb["id"], count)
-        source, meta = "live", {"verified": True,
-                                "station_ids": {"from": sa["id"], "to": sb["id"]},
-                                "data_version": raw.get("dataVersion") or raw.get("dv"),
-                                "rate_limits": limits}
+
+        carriers = dictionaries.get("carriers") or {}
+        categories = dictionaries.get("commercialCategories") or {}
+        station_names = dictionaries.get("stations") or {}
+        views = []
+        for route in routes:
+            stops = route.get("stations") or []
+            idx_from = next((i for i, s in enumerate(stops)
+                             if str(s.get("stationId")) == from_id), None)
+            idx_to = next((i for i, s in enumerate(stops)
+                           if str(s.get("stationId")) == to_id), None)
+            if idx_from is None or idx_to is None or idx_to <= idx_from:
+                continue
+            dep_stop = stops[idx_from]
+            arr_stop = stops[idx_to]
+            planned_dep = _at(now.date().isoformat(), dep_stop.get("departureTime"))
+            planned_arr = _at(now.date().isoformat(), arr_stop.get("arrivalTime"))
+            if planned_dep is None or planned_dep < now - timedelta(minutes=1):
+                continue
+
+            order_id = route.get("orderId")
+            # The timetable lists several operating dates; we asked for today.
+            operating = now.date().isoformat()
+            train = live.get((int(order_id), operating)) if order_id is not None else None
+            stop = _stop_of(train, from_id) if train else None
+            actual_dep = _parse_dt(stop.get("actualDeparture")) if stop else None
+            # Guard against a stale record: a real departure never differs from
+            # the plan by hours.
+            if actual_dep and abs((actual_dep - planned_dep).total_seconds()) > 6 * 3600:
+                actual_dep = None
+            actual_arr = _stop_of(train, to_id) if train else None
+            expected_arr = _parse_dt(actual_arr.get("actualArrival")) if actual_arr else None
+            if expected_arr and planned_arr and abs((expected_arr - planned_arr).total_seconds()) > 6 * 3600:
+                expected_arr = None
+
+            delay = None
+            if stop:
+                raw_delay = stop.get("departureDelayMinutes")
+                if isinstance(raw_delay, (int, float)):
+                    delay = int(raw_delay)
+                elif actual_dep and planned_dep:
+                    delay = int((actual_dep - planned_dep).total_seconds() // 60)
+
+            carrier_code = route.get("carrierCode")
+            category_symbol = route.get("commercialCategorySymbol")
+            views.append({
+                "train": route.get("nationalNumber") or dep_stop.get("departureTrainNumber"),
+                "carrier": carriers.get(carrier_code) or carrier_code,
+                "carrier_code": carrier_code,
+                "category": categories.get(category_symbol) or category_symbol,
+                "planned_departure": planned_dep.isoformat(),
+                "expected_departure": (actual_dep or planned_dep).isoformat(),
+                "planned_arrival": planned_arr.isoformat() if planned_arr else None,
+                "expected_arrival": (expected_arr or planned_arr).isoformat() if (expected_arr or planned_arr) else None,
+                "delay_minutes": delay,
+                "cancelled": bool(stop.get("isCancelled")) if stop else False,
+                "confirmed": bool(stop.get("isConfirmed")) if stop else None,
+                "platform": dep_stop.get("departurePlatform") or dep_stop.get("departureTrack"),
+                "track": dep_stop.get("departureTrack"),
+                "minutes_until": None,
+                "realtime": bool(actual_dep),
+                "order_id": order_id,
+            })
+        source = "live"
+        meta = {
+            "verified": True,
+            "station_ids": {"from": from_id, "to": to_id},
+            "data_version": None,
+            "rate_limits": limits,
+            "scheduled_routes": len(routes),
+            "live_trains": len(live),
+        }
 
     views = [v for v in views if not v.get("cancelled")]
-    for v in views:
-        dt = _parse_dt(v.get("expected_departure"))
-        v["minutes_until"] = _minutes_until(dt, now)
+    for view in views:
+        view["minutes_until"] = _minutes_until(_parse_dt(view.get("expected_departure")), now)
     views.sort(key=lambda v: (v.get("expected_departure") or "9999"))
+
     result = {
         "available": True, "skill": "railway",
         "route": route_label or f"{from_name} → {to_name}",
@@ -408,6 +493,7 @@ def departures(from_name: str, to_name: str, count: int = 2, route_label: str | 
     if source == "live":
         cache_put(cache_key, result)
     return result
+
 
 def _unavailable(exc: SkillError, cache_key: str, from_name: str, to_name: str, label: str | None) -> dict:
     stale = db.fetch_one("SELECT payload, fetched_at FROM skill_cache WHERE skill='railway' AND key=%s", (cache_key,))

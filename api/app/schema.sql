@@ -323,3 +323,36 @@ CREATE TABLE IF NOT EXISTS skill_secrets (
     ciphertext text NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Phase 9: deterministic personal automations
+CREATE TABLE IF NOT EXISTS automations (
+    id uuid PRIMARY KEY,
+    owner_id uuid NOT NULL,
+    name text NOT NULL,
+    objective text NOT NULL,
+    spec jsonb NOT NULL,
+    skill text NOT NULL,
+    status text NOT NULL DEFAULT 'active',   -- active | paused | proposed
+    enabled boolean NOT NULL DEFAULT true,
+    state jsonb NOT NULL DEFAULT '{}'::jsonb,
+    source text NOT NULL DEFAULT 'chat',     -- chat | app
+    next_run_at timestamptz,
+    last_run_at timestamptz,
+    last_status text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS automations_due_idx ON automations (next_run_at) WHERE enabled;
+CREATE INDEX IF NOT EXISTS automations_owner_idx ON automations (owner_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS automation_runs (
+    id bigserial PRIMARY KEY,
+    automation_id uuid NOT NULL,
+    owner_id uuid NOT NULL,
+    status text NOT NULL,                    -- success | failed | skipped
+    summary text,
+    detail jsonb,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS automation_runs_idx ON automation_runs (automation_id, id DESC);
