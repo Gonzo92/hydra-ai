@@ -3,6 +3,11 @@
 Read this before touching anything. It encodes decisions that are not obvious
 from the code alone.
 
+**Deeper context lives in `docs/`:** `PROJECT_CONTEXT.md` (what HYDRA is),
+`PROJECT_STATE.md` (verified numbers), `DECISIONS.md` (why), `ROADMAP.md`
+(what is next), `HANDOVER.md` (resume point). Read those five before a large
+change; this file is the short operational checklist.
+
 ## Environment
 
 - Host `omarchy` = Raspberry Pi 5 rev 1.1, 8 GB RAM, 30 GB SD (btrfs), kernel
@@ -96,6 +101,16 @@ Mistral and Cohere also authenticate but stay `PAID_BLOCKED` by policy. Do not
 - Retrieval is FTS + category + project + relevance; there are no embeddings yet.
 ## Known quirks
 
+- Onboarding origin is decided by nginx from `$realip_remote_addr` and forwarded
+  as `X-Hydra-Origin`; `proxy_set_header` overwrites any inbound copy. The API
+  trusts it only when `X-HYDRA-Proxy` matches `HYDRA_PROXY_TOKEN`. Never make an
+  authorization decision from `X-Forwarded-For`/`X-Real-IP` alone. Code-less
+  onboarding is LAN-only by design; the tailnet always needs a pairing code.
+- `HYDRA_PROXY_TOKEN` is injected into `nginx/templates/default.conf.template` by
+  the nginx image's envsubst entrypoint. There is no `nginx/default.conf` any
+  more; edit the template.
+- `api` builds use `network: host` (see DECISIONS D16); without it pip fails with
+  "Temporary failure in name resolution".
 - PowerShell `Set-Content -Encoding utf8` adds a BOM that breaks SQL/Python and
   mangles non-ASCII when the file is read back with the default codepage. Use the
   editor tools, or `UTF8Encoding($false)`, and never round-trip a UTF-8 file

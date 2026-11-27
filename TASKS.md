@@ -11,9 +11,32 @@
 - [x] Context-used payload and admin users management UI
 - [x] 26 multi-user checks + 22 assistant + 23 gateway + 20 unit tests passing
 
+## Done — Phase 8.0 (security) and Phase 8.1 (Android, in progress)
+
+- [x] Onboarding origin classified from the transport peer in nginx
+      (`$realip_remote_addr`), forwarded as `X-Hydra-Origin`, overwritten on
+      every proxied path so a client cannot forge it
+- [x] Code-less onboarding restricted to the household LAN; tailnet always
+      requires a pairing code (verified with forged forwarding headers)
+- [x] Pairing codes redeemed atomically (`UPDATE ... RETURNING`), no double use
+- [x] Onboarding/pairing rate limits actually enforced (were dead code)
+- [x] `HYDRA_PROXY_TOKEN` moved out of nginx config into `.env` + template and
+      rotated; `.env.example` carries a placeholder only
+- [x] `api` image builds with `network: host` so rebuilds do not depend on the
+      Docker daemon resolver
+- [x] 29 unit/security tests passing (`api/tests`, pytest in `hydra-api:local`)
+- [x] Durable project memory: `docs/PROJECT_CONTEXT.md`, `DECISIONS.md`,
+      `PROJECT_STATE.md`, `ROADMAP.md`, `HANDOVER.md`
+- [ ] Phase 8.1 native Android client (`android/`): pairing, streaming chat,
+      history, model selection, settings, Railway card
+- [ ] Build and record an installable APK artifact
+
 ## Next
 
-- [ ] Local embeddings: replace the database image with a pgvector-capable one,
+- [ ] Install the APK on a physical device and record what was verified
+- [ ] Railway skill go-live once PKP PLK activates the key
+- [ ] n8n owner account, then deliberate workflow activation
+
       or run a small ONNX model, then benchmark Polish/English retrieval. This is
       the single biggest remaining gap and it needs a maintenance window.
 - [ ] LLM-assisted extraction (opt-in per user) once quota headroom is proven.
