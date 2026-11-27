@@ -2366,6 +2366,59 @@ async def notifications(request: Request, limit: int = 50):
     return {"notifications": rows, "unread": int(unread["n"]) if unread else 0}
 
 
+@router.get("/notifications/pending")
+async def notifications_pending(request: Request, limit: int = 20):
+    """Undelivered notifications, oldest first, for the device to post."""
+    owner = _uid(request)
+    rows = db.fetch_all(
+        "SELECT id, kind, title, body, url, ref, created_at FROM notifications "
+        "WHERE owner_id = %s AND delivered_at IS NULL ORDER BY id ASC LIMIT %s",
+        (owner, max(1, min(limit, 50))))
+    for row in rows:
+        row["id"] = int(row["id"])
+        row["created_at"] = row["created_at"].isoformat()
+    return {"notifications": rows, "count": len(rows)}
+
+
+@router.post("/notifications/{notification_id}/delivered")
+async def notifications_delivered(notification_id: int, request: Request):
+    owner = _uid(request)
+    row = db.fetch_one(
+        "UPDATE notifications SET delivered = delivered + 1, "
+        "delivered_at = coalesce(delivered_at, now()) "
+        "WHERE id = %s AND owner_id = %s RETURNING id, delivered_at",
+        (notification_id, owner))
+    if not row:
+        raise HTTPException(status_code=404, detail="notification not found")
+    return {"ok": True, "delivered_at": row["delivered_at"].isoformat()}
+
+
+@router.post("/notifications/{notification_id}/ack")
+async def notifications_ack(notification_id: int, request: Request):
+    owner = _uid(request)
+    row = db.fetch_one(
+        "UPDATE notifications SET read_at = coalesce(read_at, now()), "
+        "acknowledged_at = now() WHERE id = %s AND owner_id = %s RETURNING id",
+        (notification_id, owner))
+    if not row:
+        raise HTTPException(status_code=404, detail="notification not found")
+    return {"ok": True}
+
+
+@router.get("/automations/next")
+async def automations_next(request: Request):
+    """Soonest scheduled run, so the phone can set one exact alarm."""
+    owner = _uid(request)
+    row = db.fetch_one(
+        "SELECT id, name, skill, next_run_at FROM automations WHERE owner_id = %s "
+        "AND enabled AND status = 'active' AND next_run_at IS NOT NULL "
+        "ORDER BY next_run_at ASC LIMIT 1", (owner,))
+    if not row:
+        return {"next": None}
+    return {"next": {"id": str(row["id"]), "name": row["name"], "skill": row["skill"],
+                     "at": row["next_run_at"].isoformat()}}
+
+
 @router.post("/notifications/read")
 async def notifications_read(request: Request, payload: dict = Body(default={})):
     owner = _uid(request)

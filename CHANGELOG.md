@@ -1,5 +1,37 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 11: native notification delivery
+
+**Architecture (docs/DECISIONS.md D17)**
+
+Server-authoritative state + one exact local alarm per event. No FCM, no
+UnifiedPush distributor, no polling loop, no foreground service.
+
+**Backend**
+
+- `notifications.delivered_at` / `acknowledged_at`, partial index for pending.
+- `GET /notifications/pending` (oldest first), `POST /notifications/{id}/delivered`,
+  `POST /notifications/{id}/ack`, `GET /automations/next` (soonest run).
+- Verified live: pending list → delivered → pending count drops (11 → 10).
+
+**Android 0.1.10**
+
+- Channels: reminders (high), tasks (default), alerts (high); sound, vibration
+  and private lock-screen visibility.
+- `POST_NOTIFICATIONS` requested on first launch, `SCHEDULE_EXACT_ALARM` with a
+  graceful fallback to an inexact alarm when the OS forbids exact ones.
+- `NotificationAlarmReceiver` wakes for one sync; `BootReceiver` re-arms after a
+  reboot. Sync posts, then marks delivered, so a repeat cannot double-post
+  (fixed notification tag keyed by the server id).
+- Sync runs after bootstrap and after every chat turn; the alarm carries the
+  next scheduled time.
+- Deep link: tapping opens the app on the Automations tab.
+
+**Not verified:** installation and physical delivery. The device dropped off
+ADB right before `adb install`, so no delivery evidence exists yet. The APK is
+built and signed; the test matrix (background, locked, recent-apps removed,
+network loss, reboot, mobile data) still has to run.
+
 ## 2026-11-27 — Phase 10.6: deterministic reminders and recurring commands
 
 **Reported**

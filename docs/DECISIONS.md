@@ -111,3 +111,26 @@ alone no longer grants anything.
 Image builds need DNS. The Docker daemon resolver on this host is unreliable, so
 `api` builds run with `network: host`. Revisit if the host DNS configuration is
 made deterministic.
+
+## D17 — Native delivery without a cloud dependency
+
+**Decision:** the server stays authoritative for automation state; the phone
+holds one exact `AlarmManager` alarm for the soonest scheduled run, wakes for a
+single sync, pulls only undelivered notifications (`delivered_at IS NULL`),
+posts them and marks them delivered. `BOOT_COMPLETED` re-arms the alarm.
+
+**Rejected:**
+
+- **FCM** — an external Google cloud dependency and a mandatory Google account
+  path, which the brief forbids without approval.
+- **UnifiedPush** — needs a separate distributor app installed and maintained on
+  every device; more moving parts than the problem needs.
+- **Periodic polling** — explicitly excluded; WorkManager's 15-minute floor is
+  also worse for battery than one exact alarm per event.
+- **Foreground service** — continuous wake lock for a reminder that fires twice
+  a day.
+
+**Consequences:** delivery is reliable while the device is online and the alarm
+is exact; under Doze or with no network the alarm still fires but the sync can
+be delayed. A reboot while offline schedules nothing until the app opens or the
+network returns. These are documented limitations, not hidden behaviour.

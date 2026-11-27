@@ -374,3 +374,9 @@ CREATE TABLE IF NOT EXISTS media (
 CREATE INDEX IF NOT EXISTS media_owner_idx ON media (owner_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS media_owner_digest_idx ON media (owner_id, sha256);
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS meta jsonb;
+
+-- Phase 11: delivery tracking for native notifications
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS acknowledged_at timestamptz;
+CREATE INDEX IF NOT EXISTS notifications_pending_idx
+    ON notifications (owner_id, created_at DESC) WHERE delivered_at IS NULL;

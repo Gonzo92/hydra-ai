@@ -217,6 +217,19 @@ Not implemented yet: image generation, STT, TTS, voice mode, camera capture.
 | Android status-bar notification | **not implemented** — in-app/server only |
 
 
+
+## Notification delivery (Phase 11)
+
+| Check | Result |
+| --- | --- |
+| Architecture | exact local alarm + server-authoritative sync (D17) |
+| Backend pending/delivered/ack | verified live (11 → 10 pending) |
+| Next-alarm endpoint | returns the soonest scheduled run |
+| Channels / permission / deep link | implemented in 0.1.10 |
+| Duplicate prevention | notification tag keyed by server id |
+| Physical delivery | **NOT VERIFIED** — device dropped off ADB before install |
+
+
 ## Known limitations
 
 - **Git object corruption — repaired 2026-11-27.** Two loose objects in `.git`

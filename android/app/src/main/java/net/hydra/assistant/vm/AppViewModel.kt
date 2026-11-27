@@ -33,6 +33,7 @@ import net.hydra.assistant.data.MessageDto
 import net.hydra.assistant.data.OnboardingStatusDto
 import net.hydra.assistant.data.RailwayDto
 import net.hydra.assistant.data.SecureStore
+import net.hydra.assistant.notify.NativeNotifications
 import net.hydra.assistant.data.SseEvent
 import net.hydra.assistant.data.TaskCardDto
 
@@ -352,6 +353,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadBootstrap() {
         try {
             bootstrap = api.bootstrap()
+            runCatching { NativeNotifications.syncNow(getApplication()) }
             runCatching {
                 val prefs = api.preferences()
                 (prefs["language"] as? kotlinx.serialization.json.JsonPrimitive)
@@ -571,6 +573,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 streaming = false
                 stageText = null
                 loadConversations()
+                runCatching { NativeNotifications.syncNow(getApplication()) }
             }
         }
     }

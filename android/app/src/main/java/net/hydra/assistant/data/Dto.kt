@@ -301,3 +301,31 @@ sealed interface SseEvent {
 
     data class Failure(val error: String) : SseEvent
 }
+
+@Serializable
+data class PushNotificationDto(
+    val id: Long = 0,
+    val kind: String = "task_completed",
+    val title: String = "",
+    val body: String = "",
+    val url: String? = null,
+    val ref: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class PendingNotificationsDto(
+    val notifications: List<PushNotificationDto> = emptyList(),
+    val count: Int = 0,
+)
+
+@Serializable
+data class NextAutomationDto(val next: NextAutomation? = null)
+
+@Serializable
+data class NextAutomation(
+    val id: String = "",
+    val name: String = "",
+    val skill: String? = null,
+    val at: String? = null,
+)

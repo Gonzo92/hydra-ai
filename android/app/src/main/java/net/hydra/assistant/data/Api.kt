@@ -127,6 +127,16 @@ class Api(private val store: SecureStore) {
 
     suspend fun limits(): JsonObject = getJson("/assistant/api/limits")
 
+    suspend fun pendingNotifications(): List<PushNotificationDto> =
+        getJson<PendingNotificationsDto>("/assistant/api/notifications/pending").notifications
+
+    suspend fun markDelivered(id: Long) {
+        sendJson("POST", "/assistant/api/notifications/$id/delivered", buildJsonObject { })
+    }
+
+    suspend fun nextAutomation(): NextAutomation? =
+        getJson<NextAutomationDto>("/assistant/api/automations/next").next
+
     suspend fun taskStatus(id: String): JsonObject = getJson("/assistant/api/tasks/$id")
 
     suspend fun taskAction(id: String, action: String) {
