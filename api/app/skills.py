@@ -4,6 +4,7 @@ No LLM inference is used for retrieval, formatting or scheduling. Every value
 carries provenance and a freshness stamp; unknown data stays unknown.
 """
 
+import difflib
 import json
 import os
 import re
@@ -191,6 +192,117 @@ def _pick_station(stations: list[dict], wanted: str) -> dict | None:
     return ranked[0] if ranked else None
 
 
+
+
+# ------------------------------------------------------------------ station resolution
+
+_ABBREV = {
+    "płn": "północny", "pln": "północny", "pn": "północny", "płn.": "północny",
+    "pd": "południowy", "pd.": "południowy",
+    "wsch": "wschodni", "zach": "zachodni",
+    "centr": "centralny", "cent": "centralny",
+    "os": "osiedle", "mjr": "majora",
+}
+# Values are already in the normalised alphabet used by queries (ł -> l).
+_ABBREV = {k: v.replace("ł", "l") for k, v in _ABBREV.items()}
+
+_CITY_PREFIXES = ("warszawa", "krakow", "kraków", "lodz", "łódź", "wroclaw", "wrocław",
+                  "poznan", "poznań", "gdansk", "gdańsk", "katowice", "szczecin", "lublin")
+
+
+def normalize_station_name(name: str) -> str:
+    text = (name or "").lower().replace("ł", "l")
+    text = re.sub(r"[^a-z0-9ąćęłńóśźż ]+", " ", text)
+    words = []
+    for word in text.split():
+        words.append(_ABBREV.get(word, word))
+    return " ".join(words)
+
+
+def _station_index() -> list[dict]:
+    """All PLK stations, cached for a week. One request instead of one per lookup."""
+    cached = cache_get("stn:index", 7 * 24 * 3600)
+    if cached and cached.get("stations"):
+        return cached["stations"]
+    data = _api_get("/api/v1/dictionaries/stations", {"pageSize": 5000})
+    stations = [{"id": str(s.get("id")), "name": s.get("name")}
+                for s in (data.get("stations") or []) if s.get("id") is not None]
+    if stations:
+        cache_put("stn:index", {"stations": stations})
+    return stations
+
+
+def _ratio(a: str, b: str) -> float:
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+def _token_match(query: str, station_word: str) -> bool:
+    """Match inflected Polish tokens ("stadionu" -> "stadion", "ochote" -> "ochota")."""
+    if not query or not station_word:
+        return False
+    if query == station_word:
+        return True
+    shorter, longer = (query, station_word) if len(query) <= len(station_word) else (station_word, query)
+    if len(shorter) < 4:
+        return False
+    if longer.startswith(shorter):
+        return True
+    shared = 0
+    for a, b in zip(query, station_word):
+        if a != b:
+            break
+        shared += 1
+    return shared >= max(4, min(len(query), len(station_word)) - 2)
+
+
+def resolve_station(name: str, prefer_city: str | None = None) -> dict | None:
+    """Fuzzy, abbreviation-aware station lookup against the real dictionary.
+
+    Handles "Ursus Płn", "ursus polnocny", "Warszawa Ochota" and small typos.
+    Never invents an id: returns None when nothing matches closely enough.
+    """
+    raw = (name or "").strip().strip(".,;:")
+    if not raw:
+        return None
+    target = normalize_station_name(raw)
+    if not target:
+        return None
+    index = _station_index()
+    if not index:
+        return None
+
+    by_norm: dict[str, dict] = {}
+    for station in index:
+        by_norm.setdefault(normalize_station_name(station["name"]), station)
+
+    if target in by_norm:
+        return by_norm[target]
+
+    # "Ursus Płn" -> "warszawa ursus polnocny"
+    if not target.startswith(_CITY_PREFIXES):
+        for city in ("warszawa",):
+            candidate = f"{city} {target}"
+            if candidate in by_norm:
+                return by_norm[candidate]
+
+    # every token present, shortest name wins ("ursus polnocny")
+    tokens = target.split()
+    subset = [(norm, s) for norm, s in by_norm.items()
+              if all(any(_token_match(tok, part) for part in norm.split()) for tok in tokens)]
+    if subset:
+        city = (prefer_city or "").split()[0].lower() if prefer_city else ""
+        if city:
+            preferred = [(norm, s) for norm, s in subset if norm.split()[0] == city]
+            if preferred:
+                subset = preferred
+        subset.sort(key=lambda item: (_ratio(target, item[0]), -len(item[1]["name"])), reverse=True)
+        return subset[0][1]
+
+    close = difflib.get_close_matches(target, list(by_norm), n=1, cutoff=0.78)
+    if close:
+        return by_norm[close[0]]
+    return None
+
 # ------------------------------------------------------------------ railway client
 
 
@@ -275,22 +387,9 @@ from datetime import datetime, timedelta
 # ---------------------------------------------------------------- helpers
 
 def _station_id(name: str) -> str | None:
-    """Resolve a station name to its PLK id, cached for a week.
-
-    PLK matches on the full station name ("Ursus" alone returns nothing, while
-    "Warszawa Ursus" returns three stations), so the configured route must use
-    the official name. We cache the id to keep briefings at two API calls.
-    """
-    key = f"stn:{_norm(name)}"
-    cached = cache_get(key, 7 * 24 * 3600)
-    if cached and cached.get("id"):
-        return str(cached["id"])
-    data = search_stations(name)
-    station = _pick_station(data["stations"], name)
-    if not station:
-        return None
-    cache_put(key, {"id": station["id"], "name": station["name"]})
-    return str(station["id"])
+    """Resolve a station name (abbreviations and typos included) to its PLK id."""
+    station = resolve_station(name)
+    return str(station["id"]) if station else None
 
 
 def _at(day: str, hhmmss: str | None) -> datetime | None:

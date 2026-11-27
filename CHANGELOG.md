@@ -1,5 +1,63 @@
 # CHANGELOG
 
+## 2026-11-27 — Personal context, deterministic skills, stream integrity
+
+**Why HYDRA asked for a station it already knew**
+
+Two independent causes, both fixed:
+
+1. a plain railway question never reached the skill — the tool gate only knew
+   "monitoruj/zaplanuj/…", so `Za ile mam pociąg do pracy?` went to the plain
+   LLM path, which had no idea a route existed (routes live in `skill_configs`,
+   not in memory);
+2. there was no deterministic layer at all: every such turn paid an LLM call and
+   could still answer "podaj stację".
+
+**Deterministic intents (no LLM, 0 tokens)**
+
+- railway, memory write, memory recall and route preference are handled by code
+  before the model is considered; responses carry `provider=skill:*`.
+- reverse route ("Jak wrócę do domu?") is derived from the saved one;
+- temporary overrides ("Ursus Płn do Stadionu około 13") do not touch saved
+  preferences;
+- station resolution is abbreviation-aware, declension-aware and fuzzy
+  ("Płn" → Północny, "Stadionu" → Stadion, typos via difflib), with the city of
+  the known endpoint used to disambiguate (Warszawa Stadion, not Lubin Stadion);
+- "około 13" filters to a ±45 min window and says so when nothing matches;
+- "Zapamiętaj, że …" writes a real memory; "Co o mnie pamiętasz?" lists it;
+- "pociąga mnie ten pomysł" is *not* hijacked by the railway path.
+
+**Stream integrity (the "Tak, H" bug)**
+
+- provider SSE bytes were parsed per TCP chunk, so any JSON line split across
+  reads was discarded. The assistant now buffers across chunks and flushes the
+  tail — no more silently dropped tokens.
+- `finish_reason` is captured; a `length` stop appends an explicit
+  "…[odpowiedź przerwana limitem modelu]" instead of pretending it finished.
+- an empty completion triggers one non-streaming retry (with the offending model
+  cooled down for 2 min and a larger budget) before admitting failure.
+- first-token (15 s) and inter-chunk (20 s) timeouts end a hung stream with an
+  explicit error instead of hanging the UI.
+
+**Latency**
+
+| Measurement | p50 | p95 |
+| --- | --- | --- |
+| Internal overhead (mock provider, 20 req) TTFT | 57 ms | 71 ms |
+| Internal overhead, full turn | 152 ms | 176 ms |
+| Real providers, TTFT (20 req) | 753 ms | 3485 ms |
+| Real providers, full turn | 910 ms | 3562 ms |
+
+Internal routing/preprocessing is well inside the 200/500 ms targets; the rest is
+provider time on the free tier, which varies by seconds between samples. Short
+turns now route latency-first (`prefer_fast`), unmeasured models sort last.
+
+**Tests**
+
+66 unit tests and 13/13 live personal-context checks
+(`scripts/test-personal-context.sh`) pass; benchmark harness is
+`scripts/bench_chat.py`.
+
 ## 2026-11-27 — Phase 9: personal automation engine
 
 **P0 — Railway went live**

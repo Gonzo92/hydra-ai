@@ -82,7 +82,8 @@ def _in_cooldown(state: dict | None) -> bool:
 def candidates_for(alias: str, *, state: dict[str, dict] | None = None,
                    only: str | None = None,
                    include_synthetic: bool | None = None,
-                   priority: str = "normal") -> tuple[list[Candidate], list[dict]]:
+                   priority: str = "normal",
+                   prefer_fast: bool = False) -> tuple[list[Candidate], list[dict]]:
     if registry.loaded_at is None:
         registry.load()
     state = state if state is not None else provider_state()
@@ -130,10 +131,15 @@ def candidates_for(alias: str, *, state: dict[str, dict] | None = None,
         if priority == "background":
             # background work prefers models with the most headroom, then latency
             return (merrors.get(mkey, 0), -headroom, mlatency.get(mkey, 5000))
-        # interactive/high: quality first, then health, then headroom, then latency
+        health = merrors.get(mkey, 0) + errors.get(cand.provider.id, 0)
         quality = cand.model.quality or 50
-        return (merrors.get(mkey, 0) + errors.get(cand.provider.id, 0), -quality, -headroom,
-                mlatency.get(mkey, 5000))
+        latency = mlatency.get(mkey, 5000)
+        if prefer_fast:
+            # Short conversational turns: latency first (unmeasured models sort
+            # last via the 5000 ms default), headroom only as a tie-breaker.
+            return (health, latency, -headroom, -quality)
+        # interactive/high: quality first, then health, then headroom, then latency
+        return (health, -quality, -headroom, latency)
 
     ok.sort(key=score)
     return ok, rejected
@@ -406,7 +412,8 @@ async def complete(payload: dict, alias: str, client_name: str, request_id: str,
             cached.setdefault("hydra", {})["deduplicated"] = True
             return cached
 
-    candidates, rejected = candidates_for(alias, only=only, priority=priority)
+    candidates, rejected = candidates_for(alias, only=only, priority=priority,
+                                          prefer_fast=prefer_fast)
     if not candidates:
         raise HTTPException(status_code=503,
                             detail=_error_body("no eligible zero-cost model for this capability", rejected[:20]))
@@ -487,8 +494,9 @@ async def complete(payload: dict, alias: str, client_name: str, request_id: str,
 
 async def stream(payload: dict, alias: str, client_name: str, request_id: str,
                  only: str | None = None, priority: str = "normal",
-                 user_id: str | None = None):
-    candidates, rejected = candidates_for(alias, only=only, priority=priority)
+                 user_id: str | None = None, prefer_fast: bool = False):
+    candidates, rejected = candidates_for(alias, only=only, priority=priority,
+                                          prefer_fast=prefer_fast)
     if not candidates:
         raise HTTPException(status_code=503,
                             detail=_error_body("no eligible zero-cost model for this capability", rejected[:20]))

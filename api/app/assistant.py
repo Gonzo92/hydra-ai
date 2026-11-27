@@ -5,7 +5,9 @@ on the Pi; inference providers are replaceable engines, never storage.
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 import re
 import secrets
 import uuid
@@ -682,6 +684,249 @@ def _wants_tools(text: str) -> bool:
     return text.strip().startswith("/") or bool(TASK_KEYWORDS.search(text or ""))
 
 
+
+
+# ------------------------------------------------------------------ deterministic intents
+
+RAILWAY_RE = re.compile(
+    r"\b(poci[aą]g(?:i|u|iem|ach|ami|ów|om|em)?|train(?:s|y)?|kolej(?:a|i|ą|ę|owe|owy|owa)?|"
+    r"odjazd(?:y|u|em)?|przyjazd(?:y|u|em)?|peron(?:y|u|em|ie)?|"
+    r"op[oó][zź]ni(?:ony|ona|one|enie|eniem)?|rozk[lł]ad(?:y|u|zie)?|dwor(?:zec|ca|cu|cem))\b",
+    re.IGNORECASE)
+HOME_RE = re.compile(r"\b(do domu|wracam|powr[oó]t|powrot|back home)\b", re.IGNORECASE)
+MEMORY_SAVE_RE = re.compile(r"^\s*(?:zapami[eę]taj|remember)\b[\s,:]*(.*)$", re.IGNORECASE | re.DOTALL)
+MEMORY_ASK_RE = re.compile(
+    r"\b(co o mnie (?:pami[eę]tasz|wiesz)|czym s[aą] moje preferencje|what do you remember)\b",
+    re.IGNORECASE)
+WORK_ROUTE_RE = re.compile(
+    r"(?:do pracy|na uczelni[eę]|do szko[lł]y)[^.]{0,40}?(?:je[zż]d[zż][eę]|doje[zż]d[zż]am|"
+    r"jade|jadę|kieruj[eę] si[eę])[^.]{0,20}?(?:na|do)\s+([A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż .\-]{3,40})",
+    re.IGNORECASE)
+TIME_HINT_RE = re.compile(r"(?:oko[łl]o|godzinie|o)\s*(\d{1,2})(?::(\d{2}))?", re.IGNORECASE)
+ROUTE_OVERRIDE_RE = re.compile(
+    r"(?:^|[\s,.])(?:z|od)\s+([A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż .\-]{3,40}?)\s+(?:do|na)\s+"
+    r"([A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż .\-]{3,40}?)(?=[\s,.]*(?:oko[łl]o|godzinie|za\s+\d|\d|$))",
+    re.IGNORECASE)
+LOOSE_ROUTE_RE = re.compile(
+    r"([A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż .\-]{3,40}?)\s+(?:do|na)\s+"
+    r"([A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż .\-]{3,40}?)(?=[\s,.]*(?:oko[łl]o|godzinie|za\s+\d|\d|$))",
+    re.IGNORECASE)
+COUNT_RE = re.compile(r"\b(dwa|dwie|2|trzy|3|cztery|4)\b", re.IGNORECASE)
+GREETING_RE = re.compile(r"^\s*(cze[sś][cć]|hej|hello|hi|dzie[nń] dobry|dobry wiecz[oó]r|"
+                         r"dobranoc|dzi[eę]ki|thanks|ok|okej|no hej)\b[\s!.,?]*$",
+                         re.IGNORECASE)
+
+
+def _fmt_departure(dep: dict) -> str:
+    expected = dep.get("expected_departure") or ""
+    when = expected[11:16] if len(expected) >= 16 else "??:??"
+    bits = [when]
+    delay = dep.get("delay_minutes")
+    if isinstance(delay, int) and delay > 0:
+        bits.append(f"+{delay} min")
+    if dep.get("platform"):
+        bits.append(f"peron {dep['platform']}")
+    mins = dep.get("minutes_until")
+    if isinstance(mins, int) and mins >= 0:
+        bits.append(f"za {mins} min")
+    return ", ".join(bits)
+
+
+def _railway_routes(owner: str) -> list[dict]:
+    cfg = skills.get_config(owner, "railway")
+    return [r for r in (cfg.get("routes") or []) if r.get("from") and r.get("to")]
+
+
+def _pick_route(owner: str, text: str) -> dict | None:
+    routes = _railway_routes(owner)
+    if not routes:
+        return None
+    route = dict(routes[0])
+    if HOME_RE.search(text):
+        route["from"], route["to"] = route["to"], route["from"]
+        route["label"] = "Do domu"
+    return route
+
+
+def _time_window(text: str):
+    match = TIME_HINT_RE.search(text or "")
+    if not match:
+        return None
+    hour = int(match.group(1))
+    minute = int(match.group(2) or 0)
+    if hour > 23 or minute > 59:
+        return None
+    now = datetime.now(skills.WARSAW)
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return target
+
+
+def _railway_reply(owner: str, text: str) -> dict | None:
+    route = _pick_route(owner, text)
+    if route is None:
+        if not RAILWAY_RE.search(text):
+            return None
+        return {
+            "content": ("Nie mam zapisanej trasy kolejowej, więc nie zgaduję połączeń. "
+                        "Dodaj ją w Ustawieniach → Kolej albo napisz, np. "
+                        "„z Warszawa Ursus Północny do Warszawa Ochota”."),
+            "provider": "skill:railway", "model": "plk", "tokens": 0, "sources": [],
+        }
+
+    override = ROUTE_OVERRIDE_RE.search(text)
+    strict = bool(override)
+    if not override:
+        override = LOOSE_ROUTE_RE.search(text)
+    if override:
+        src = skills.resolve_station(override.group(1))
+        dst = skills.resolve_station(override.group(2), prefer_city=(src or {}).get("name"))
+        if src and dst:
+            route["from"], route["to"] = src["name"], dst["name"]
+            route["label"] = f"{src['name']} → {dst['name']}"
+        elif strict:
+            unknown = override.group(1) if not src else override.group(2)
+            return {
+                "content": f"Nie znalazłem stacji „{unknown.strip()}” w danych PKP PLK. "
+                           "Podaj pełniejszą nazwę, np. „Warszawa Ursus Północny”.",
+                "provider": "skill:railway", "model": "plk", "tokens": 0, "sources": [],
+            }
+
+    count_match = COUNT_RE.search(text)
+    count = 2
+    if count_match:
+        count = {"dwa": 2, "dwie": 2, "2": 2, "trzy": 3, "3": 3, "cztery": 4, "4": 4}[
+            count_match.group(1).lower()]
+
+    window = _time_window(text)
+    try:
+        data = skills.departures(route["from"], route["to"], max(count, 3), route.get("label"))
+    except skills.SkillError as exc:
+        return {
+            "content": f"Nie mogę teraz pobrać rozkładu ({exc.code}). Nie zmyślam danych — "
+                       "spróbuj ponownie za chwilę.",
+            "provider": "skill:railway", "model": "plk", "tokens": 0, "sources": [],
+        }
+
+    if not data.get("available"):
+        reason = data.get("reason")
+        detail = {
+            "station_not_found": "Nie rozpoznałem stacji z zapisanej trasy.",
+            "rate_limited": "Wyczerpany limit zapytań do PKP PLK.",
+        }.get(reason, "Brak danych z PKP PLK.")
+        return {"content": detail + " Nie podam nieprawdziwych godzin.",
+                "provider": "skill:railway", "model": "plk", "tokens": 0,
+                "sources": data.get("sources") or []}
+
+    departures = data.get("departures") or []
+    if not departures:
+        return {"content": f"Brak najbliższych bezpośrednich połączeń na trasie {route['label']}.",
+                "provider": "skill:railway", "model": "plk", "tokens": 0, "sources": []}
+
+    picked = departures
+    prefix = ""
+    if window is not None:
+        close = [d for d in departures
+                 if _parse_dep(d) and abs((_parse_dep(d) - window).total_seconds()) <= 45 * 60]
+        if close:
+            picked = close
+        else:
+            prefix = f"Około {window.strftime('%H:%M')} nie ma bezpośredniego połączenia. "
+    picked = picked[:count]
+
+    lines = [prefix + f"Z {route['from']} do {route['to']}:"] if prefix else [
+        f"Z {route['from']} do {route['to']}:"]
+    for index, dep in enumerate(picked):
+        label = "najbliższy" if index == 0 else ("następny" if index == 1 else "kolejny")
+        lines.append(f"• {label}: {_fmt_departure(dep)}")
+    text_out = "\n".join(lines)
+    if data.get("source") != "live":
+        text_out += "\n(dane testowe, nie na żywo)"
+    return {"content": text_out, "provider": "skill:railway", "model": "plk", "tokens": 0,
+            "sources": data.get("sources") or [], "data": data}
+
+
+def _parse_dep(dep: dict):
+    from . import skills as _skills
+    return _skills._parse_dt(dep.get("expected_departure"))
+
+
+def _memory_reply(owner: str, text: str) -> dict | None:
+    save = MEMORY_SAVE_RE.match(text)
+    if save:
+        value = " ".join(save.group(1).split()).strip(" .,;:")
+        if len(value) < 4:
+            return {"content": "Co mam zapamiętać? Napisz np. „Zapamiętaj, że do pracy jadę na Ochotę”.",
+                    "provider": "skill:memory", "model": "local", "tokens": 0, "sources": []}
+        memory_id = _save_memory(owner, value=value, category="semantic", label="preferencja",
+                                 origin="explicit", relevance=80)
+        if memory_id is None:
+            return {"content": "Nie zapisałem tego — wygląda na zbyt krótkie albo zawiera sekret.",
+                    "provider": "skill:memory", "model": "local", "tokens": 0, "sources": []}
+        return {"content": f"Zapamiętałem: {value}", "provider": "skill:memory",
+                "model": "local", "tokens": 0, "sources": []}
+
+    if MEMORY_ASK_RE.search(text):
+        rows = db.fetch_all(
+            "SELECT category, label, value FROM memories WHERE owner_id = %s AND status = 'active' "
+            "AND enabled ORDER BY relevance DESC, updated_at DESC LIMIT 12", (owner,))
+        if not rows:
+            return {"content": "Nie mam jeszcze zapisanych wspomnień o Tobie.",
+                    "provider": "skill:memory", "model": "local", "tokens": 0, "sources": []}
+        lines = [f"• [{r['category']}] {r['value']}" for r in rows]
+        return {"content": "To, co o Tobie wiem:\n" + "\n".join(lines),
+                "provider": "skill:memory", "model": "local", "tokens": 0, "sources": []}
+    return None
+
+
+def _route_preference_reply(owner: str, text: str) -> dict | None:
+    match = WORK_ROUTE_RE.search(text)
+    if not match:
+        return None
+    station = skills.resolve_station(match.group(1))
+    if not station:
+        return None
+    cfg = dict(skills.get_config(owner, "railway"))
+    routes = [r for r in (cfg.get("routes") or []) if isinstance(r, dict)]
+    if routes:
+        routes[0] = {**routes[0], "to": station["name"]}
+        if not routes[0].get("from"):
+            return None
+    else:
+        routes = [{"from": "Warszawa Ursus Północny", "to": station["name"],
+                   "label": "Do pracy"}]
+    cfg["routes"] = routes
+    cfg.setdefault("count", 2)
+    skills.put_config(owner, "railway", cfg)
+    _save_memory(owner, value=f"Do pracy jeżdżę do {station['name']}.",
+                 category="project", label="trasa do pracy", origin="explicit", relevance=90)
+    return {"content": f"Zapisałem: do pracy jedziesz do {station['name']}. "
+                       f"Trasa „{routes[0].get('label') or 'Do pracy'}” jest zaktualizowana.",
+            "provider": "skill:memory", "model": "local", "tokens": 0, "sources": []}
+
+
+def _deterministic_reply(owner: str, conv: dict, text: str) -> dict | None:
+    """Handle obvious requests without an LLM: railway, memory, route preference."""
+    if not text:
+        return None
+    if _pref(owner, "deterministic_skills", True) is False:
+        return None
+    for handler in (_route_preference_reply, _memory_reply):
+        reply = handler(owner, text)
+        if reply is not None:
+            return reply
+    if RAILWAY_RE.search(text) or (HOME_RE.search(text) and _railway_routes(owner)):
+        return _railway_reply(owner, text)
+    # "Ursus Płn do Stadionu około 13." — no keyword, but two real stations.
+    if _railway_routes(owner):
+        loose = ROUTE_OVERRIDE_RE.search(text) or LOOSE_ROUTE_RE.search(text)
+        if loose:
+            src = skills.resolve_station(loose.group(1))
+            dst = skills.resolve_station(loose.group(2), prefer_city=(src or {}).get("name"))
+            if src and dst:
+                return _railway_reply(owner, text)
+    return None
+
+
 # ------------------------------------------------------------------ user cap
 
 
@@ -870,7 +1115,29 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
             sources = []
             messages.insert(1, {"role": "system", "content":
                                 f"Web search failed ({type(exc).__name__}). Say so; do not invent sources."})
-    messages, used_memories = _build_context(_conv(conv_id, owner), text, owner)
+    deterministic = _deterministic_reply(owner, conv, text)
+    if deterministic is not None:
+        mid = _add_message(conv_id, "assistant", deterministic["content"],
+                           model=deterministic.get("model"),
+                           provider=deterministic.get("provider"), tokens=0)
+        reply = {
+            "content": deterministic["content"],
+            "provider": deterministic.get("provider"),
+            "model": deterministic.get("model"),
+            "tokens": 0, "message_id": mid, "tasks": [], "automations": [],
+            "failed_tools": [], "sources": deterministic.get("sources") or [],
+        }
+        if not stream:
+            return {**reply, "context_memories": []}
+
+        async def deterministic_gen():
+            yield (f"data: {json.dumps({'type': 'message', 'content': reply['content']}, ensure_ascii=False)}\n\n").encode()
+            yield (f"data: {json.dumps({'type': 'done', **reply, 'identity_claim': False, 'mode': 'chat', 'temporary': bool(conv.get('temporary'))}, ensure_ascii=False)}\n\n").encode()
+
+        return StreamingResponse(deterministic_gen(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    messages, used_memories = _build_context(conv, text, owner)
     priority = str(payload.get("priority") or "normal")
 
     def done_payload(res: dict) -> dict:
@@ -918,12 +1185,32 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
                 yield f"data: {json.dumps(done_payload(result), ensure_ascii=False)}\n\n".encode()
                 return
             alias, only = orchestrator.resolve_alias(model)
+            prefer_fast = len(text) < 240 and priority != "background" and only is None
             chunk_iter = await orchestrator.stream(
                 {"model": model, "messages": messages, "max_tokens": int(payload.get("max_tokens") or 900)},
-                alias, "assistant", uuid.uuid4().hex, only=only, priority=priority, user_id=owner,
+                alias, "assistant", uuid.uuid4().hex, only=only, priority=priority,
+                user_id=owner, prefer_fast=prefer_fast,
             )
-            async for raw in chunk_iter:
-                for line in raw.split(b"\n"):
+            first_wait = float(os.getenv("HYDRA_TTFT_TIMEOUT", "15"))
+            idle_wait = float(os.getenv("HYDRA_STREAM_IDLE_TIMEOUT", "20"))
+            iterator = chunk_iter.__aiter__()
+            # TCP chunks do not respect SSE line boundaries: a JSON line can be
+            # split across two reads. Keeping the tail is what prevents silently
+            # dropped tokens (the "Tak, H" truncation).
+            buffer = b""
+            while True:
+                try:
+                    raw = await asyncio.wait_for(
+                        iterator.__anext__(), timeout=first_wait if not full else idle_wait)
+                except StopAsyncIteration:
+                    break
+                except asyncio.TimeoutError:
+                    yield (f"data: {json.dumps({'type': 'error', 'error': {'error': 'provider_timeout', 'detail': 'Model nie zaczal odpowiadac w wyznaczonym czasie.'}}, ensure_ascii=False)}\n\n").encode()
+                    return
+                buffer += raw
+                while b"\n" in buffer:
+                    line, buffer = buffer.split(b"\n", 1)
+                    line = line.rstrip(b"\r")
                     if not line.startswith(b"data: "):
                         continue
                     body = line[6:]
@@ -941,9 +1228,59 @@ async def post_message(conv_id: str, request: Request, payload: dict = Body(...)
                         final.update(obj["hydra"])
                     if obj.get("model") and not final.get("model"):
                         final["model"] = obj.get("model")
+                    finish = ((obj.get("choices") or [{}])[0] or {}).get("finish_reason")
+                    if finish:
+                        final["finish_reason"] = finish
                     if obj.get("usage"):
                         final["tokens"] = obj["usage"].get("total_tokens")
+            # A provider that ends without a trailing newline still has a last line.
+            tail = buffer.strip()
+            if tail.startswith(b"data: ") and tail[6:].strip() not in (b"", b"[DONE]"):
+                try:
+                    obj = json.loads(tail[6:])
+                    delta = ((obj.get("choices") or [{}])[0].get("delta") or {}).get("content")
+                    if delta:
+                        full.append(delta)
+                        yield f"data: {json.dumps({'type': 'chunk', 'text': delta}, ensure_ascii=False)}\n\n".encode()
+                    if obj.get("hydra"):
+                        final.update(obj["hydra"])
+                except Exception:
+                    pass
             content = _visible_content("".join(full).strip(), text)
+            if not content:
+                # Some free models spend the whole budget on reasoning and finish
+                # with no content. Cool that model down for a couple of minutes so
+                # the retry lands on a different one, then try once more.
+                try:
+                    if final.get("provider") and final.get("model"):
+                        orchestrator._record_failure(
+                            final["provider"], final["model"], 200, "empty_completion", 120)
+                except Exception:  # noqa: BLE001
+                    pass
+                try:
+                    retry = await orchestrator.complete(
+                        {"model": model, "messages": messages, "max_tokens": 1500},
+                        alias, "assistant", uuid.uuid4().hex, only=None,
+                        priority=priority, user_id=owner,
+                    )
+                    h = retry.get("hydra") or {}
+                    retry_text = ((retry.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                    retry_text = _visible_content(retry_text.strip(), text)
+                    if retry_text:
+                        content = retry_text
+                        final["provider"] = h.get("provider") or final.get("provider")
+                        final["model"] = h.get("model") or final.get("model")
+                        final["tokens"] = (retry.get("usage") or {}).get("total_tokens") or final.get("tokens")
+                        yield f"data: {json.dumps({'type': 'chunk', 'text': retry_text}, ensure_ascii=False)}\n\n".encode()
+                except Exception:  # noqa: BLE001
+                    pass
+            if not content:
+                content = ("Żaden darmowy model nie zwrócił treści dla tego zapytania. "
+                           "Spróbuj ponownie za chwilę.")
+            elif final.get("finish_reason") == "length":
+                # The model hit its token budget mid-sentence. Say so instead of
+                # presenting a cut answer as if it were finished.
+                content = content.rstrip() + "\n\n…[odpowiedź przerwana limitem modelu]"
             mid = _add_message(conv_id, "assistant", content, model=final.get("model"),
                                provider=final.get("provider"), tokens=final.get("tokens")) if content else None
             res = {"content": content, "provider": final.get("provider"), "model": final.get("model"),
@@ -964,8 +1301,9 @@ async def _plain(owner: str, conv: dict, messages: list[dict], model: str, prior
                  text: str, user_mid: int) -> dict:
     alias, only = orchestrator.resolve_alias(model)
     data = await orchestrator.complete(
-        {"model": model, "messages": messages, "max_tokens": 900},
+        {"model": model, "messages": messages, "max_tokens": 1200},
         alias, "assistant", uuid.uuid4().hex, only=only, priority=priority, user_id=owner,
+        prefer_fast=len(text) < 240 and priority != "background" and only is None,
     )
     raw = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     content = _visible_content(raw, text)

@@ -115,6 +115,23 @@ Live onboarding evidence (2026-11-27, after `31eba7b`):
 | Version | `0.1.3`, versionCode 4, `net.hydra.assistant`, Android Debug key |
 | Install on hardware | **NOT VERIFIED** — awaiting operator confirmation |
 
+## Personal context and determinism (2026-11-27)
+
+| Check | Result |
+| --- | --- |
+| `Za ile mam pociąg do pracy?` | `skill:railway`, saved route, real times, 0 tokens, ~1.0–1.4 s |
+| `Jak wrócę do domu?` | reverse route derived from the saved one |
+| `Ursus Płn do Stadionu około 13.` | override resolved (`Warszawa Stadion`), abbreviation + declension, time window |
+| `Zapamiętaj, że do pracy jeżdżę na Ochotę.` | memory written and route destination updated |
+| `Co o mnie pamiętasz?` | lists real memories |
+| `pociąga mnie ten pomysł` | not hijacked; normal LLM answer |
+| Stream vs stored | streamed text === `done.content` === stored message |
+| Latency (internal, mock) | TTFT p50 57 ms / p95 71 ms; full turn p50 152 ms / p95 176 ms |
+| Latency (real providers) | TTFT p50 753 ms / p95 3485 ms; full turn p50 910 ms / p95 3562 ms |
+
+Known: free-tier provider latency dominates and swings by seconds between runs;
+n=20 samples are indicative, not a guarantee.
+
 ## Known limitations
 
 - **Git object corruption — repaired 2026-11-27.** Two loose objects in `.git`
