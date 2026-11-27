@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
 import net.hydra.assistant.voice.SpeechPlayer
 import net.hydra.assistant.voice.SpeechRecorder
@@ -72,6 +73,7 @@ fun VoiceModeScreen(vm: AppViewModel, onClose: () -> Unit) {
 
     DisposableEffect(Unit) {
         speaker.init { speechReady = it }
+        speaker.configure(vm.profileLanguage, 1.0f)
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -90,15 +92,21 @@ fun VoiceModeScreen(vm: AppViewModel, onClose: () -> Unit) {
             return@LaunchedEffect
         }
         while (true) {
+          try {
             if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
                 delay(300); continue
             }
             phase = VoicePhase.LISTENING
             notice = null
-            speaker.stop()
+            runCatching { speaker.stop() }
             delay(250)
-            recorder.start()
+            if (recorder.start() == null) {
+                notice = "Mikrofon jest zajęty. Spróbuję ponownie."
+                phase = VoicePhase.ERROR
+                delay(1200)
+                continue
+            }
             phase = VoicePhase.RECORDING
             val started = System.currentTimeMillis()
             var quietFor = 0L
@@ -130,16 +138,28 @@ fun VoiceModeScreen(vm: AppViewModel, onClose: () -> Unit) {
             }
             heard = text
             phase = VoicePhase.THINKING
-            vm.send(text)
+            vm.send(text, voice = true)
             var waited = 0
             while (vm.streaming && waited < 60000) { delay(100); waited += 100 }
             val reply = vm.current?.messages?.lastOrNull { it.role == "assistant" }?.content.orEmpty()
             answer = reply
             if (reply.isNotBlank() && speechReady) {
                 phase = VoicePhase.SPEAKING
-                awaitSpeak(speaker, reply)
+                // A vendor TTS engine may never call back; never hang the loop.
+                withTimeoutOrNull(60_000) { awaitSpeak(speaker, reply) }
             }
             delay(200)
+          } catch (cancel: kotlinx.coroutines.CancellationException) {
+              throw cancel
+          } catch (e: Throwable) {
+              // Microphone, TTS, network and parse errors all land here: show a
+              // message and keep the session alive instead of crashing.
+              notice = e.message ?: e::class.java.simpleName
+              phase = VoicePhase.ERROR
+              runCatching { recorder.release() }
+              runCatching { speaker.stop() }
+              delay(1200)
+          }
         }
     }
 
@@ -171,6 +191,7 @@ fun VoiceModeScreen(vm: AppViewModel, onClose: () -> Unit) {
                 if (heard.isNotBlank()) {
                     Text(
                         "„$heard”",
+                        modifier = Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Obsidian.Muted,
                         textAlign = TextAlign.Center,
@@ -180,6 +201,7 @@ fun VoiceModeScreen(vm: AppViewModel, onClose: () -> Unit) {
                 if (answer.isNotBlank()) {
                     Text(
                         answer.take(320),
+                        modifier = Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Obsidian.Dim,
                         textAlign = TextAlign.Center,

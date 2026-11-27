@@ -29,12 +29,15 @@ class SpeechPlayer(private val context: Context) {
 
     fun init(onReady: (Boolean) -> Unit = {}) {
         if (tts != null) return
-        tts = TextToSpeech(context) { status ->
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context) { status ->
+            // Some vendors call this synchronously, before the constructor
+            // returns, so `tts` can still be null here. Configure via `engine`.
             ready = status == TextToSpeech.SUCCESS
             if (ready) {
-                tts?.setSpeechRate(rate)
-                tts?.setLanguage(localeFor(language))
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                engine?.setSpeechRate(rate)
+                runCatching { engine?.setLanguage(localeFor(language)) }
+                engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
                     override fun onDone(utteranceId: String?) {
                         abandonFocus()
@@ -48,6 +51,7 @@ class SpeechPlayer(private val context: Context) {
             }
             onReady(ready)
         }
+        tts = engine
     }
 
     fun configure(languageCode: String, speed: Float) {
@@ -73,8 +77,20 @@ class SpeechPlayer(private val context: Context) {
             return
         }
         onDone = done
-        requestFocus()
-        tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "hydra-${System.currentTimeMillis()}")
+        runCatching {
+            requestFocus()
+            val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null,
+                                     "hydra-${System.currentTimeMillis()}")
+            if (result != TextToSpeech.SUCCESS) {
+                abandonFocus()
+                onDone = null
+                done?.invoke()
+            }
+        }.onFailure {
+            abandonFocus()
+            onDone = null
+            done?.invoke()
+        }
     }
 
     fun stop() {
@@ -124,13 +140,57 @@ class SpeechPlayer(private val context: Context) {
     }
 
     companion object {
+        // Android's ICU engine rejects an unmatched closing brace, which is what
+        // crashed 0.1.5 right after speech recognition. Patterns are compiled
+        // once and every brace is escaped.
+        private val CODE_FENCE = Regex("```[\\s\\S]*?```")
+        private val MARKUP = Regex("[`*_#>]")
+        private val SPACES = Regex("\\s+")
+        private val METADATA_LINE = Regex(
+            "(?i)^\\s*(?:metadata|provider|model|alias|routing|zero_cost|tokens?)\\s*:.*$")
+        private val BULLET = Regex("(?m)^\\s*[-*•]\\s+")
+
+        /** True for a JSON object that is really an internal tool envelope. */
+        private fun isToolJson(block: String): Boolean {
+            val lower = block.lowercase()
+            return lower.contains("\"tool\"") || lower.contains("\"arguments\"") ||
+                lower.contains("\"tool_calls\"") || lower.contains("\"ok\"") ||
+                lower.contains("\"provider\"") || lower.contains("\"model\"")
+        }
+
+        /** Removes balanced `{...}` blocks that carry internal data (nesting-safe). */
+        private fun stripJsonBlocks(text: String): String {
+            val out = StringBuilder()
+            var i = 0
+            while (i < text.length) {
+                if (text[i] != '{') {
+                    out.append(text[i]); i++; continue
+                }
+                var depth = 0
+                var j = i
+                while (j < text.length) {
+                    if (text[j] == '{') depth++
+                    if (text[j] == '}') { depth--; if (depth == 0) { j++; break } }
+                    j++
+                }
+                val block = text.substring(i, minOf(j, text.length))
+                if (depth == 0 && isToolJson(block)) out.append(' ') else out.append(block)
+                i = j
+            }
+            return out.toString()
+        }
+
         /** Never read metadata, tool payloads or markup aloud. */
-        fun cleanForSpeech(text: String): String = text
-            .replace(Regex("```[\\s\\S]*?```"), " ")
-            .replace(Regex("\\{[^{}]*\"(tool|arguments|ok)\"[^{}]*}"), " ")
-            .replace(Regex("[`*_#>]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
+        fun cleanForSpeech(text: String): String {
+            if (text.isBlank()) return ""
+            var out = CODE_FENCE.replace(text, " ")
+            out = stripJsonBlocks(out)
+            out = BULLET.replace(out, "")
+            out = out.lines().filterNot { METADATA_LINE.matches(it) }.joinToString("\n")
+            out = MARKUP.replace(out, " ")
+            out = SPACES.replace(out, " ")
+            return out.trim()
+        }
     }
 }
 
@@ -147,23 +207,44 @@ class SpeechRecorder(private val context: Context) {
     var lastAmplitude: Int = 0
         private set
 
-    fun start(): File {
-        val target = File.createTempFile("hydra-voice-", ".m4a", context.cacheDir)
-        val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-            MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
-        rec.setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
-        rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-        rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-        rec.setAudioSamplingRate(16000)
-        rec.setAudioChannels(1)
-        rec.setAudioEncodingBitRate(64000)
-        rec.setOutputFile(target.absolutePath)
-        rec.prepare()
-        rec.start()
-        recorder = rec
-        file = target
-        startedAt = System.currentTimeMillis()
-        return target
+    /**
+     * Starts recording. Returns null instead of throwing: the microphone is a
+     * shared device and `start()` can legitimately fail (busy, permission
+     * revoked, TTS still holding the audio path). An exception here used to
+     * escape into a Compose coroutine and kill the process.
+     */
+    fun start(): File? {
+        release()
+        val target = try {
+            File.createTempFile("hydra-voice-", ".m4a", context.cacheDir)
+        } catch (e: Exception) {
+            return null
+        }
+        val rec = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
+        } catch (e: Exception) {
+            return null
+        }
+        return try {
+            rec.setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            rec.setAudioSamplingRate(16000)
+            rec.setAudioChannels(1)
+            rec.setAudioEncodingBitRate(64000)
+            rec.setOutputFile(target.absolutePath)
+            rec.prepare()
+            rec.start()
+            recorder = rec
+            file = target
+            startedAt = System.currentTimeMillis()
+            target
+        } catch (e: Exception) {
+            runCatching { rec.release() }
+            target.delete()
+            null
+        }
     }
 
     /** 0..100, used by the UI ring and the silence detector. */
@@ -181,24 +262,33 @@ class SpeechRecorder(private val context: Context) {
     fun elapsedMs(): Long = if (startedAt == 0L) 0 else System.currentTimeMillis() - startedAt
 
     fun stop(): File? {
-        val rec = recorder ?: return null
+        val rec = recorder
         recorder = null
-        try {
-            rec.stop()
-        } catch (_: Exception) {
-            // too short to contain a frame
-        }
-        try {
-            rec.release()
-        } catch (_: Exception) {
-        }
         startedAt = 0
-        return file
+        if (rec != null) {
+            runCatching { rec.stop() }
+            runCatching { rec.release() }
+        }
+        val result = file
+        file = null
+        return result
     }
 
     fun cancel() {
-        stop()
-        file?.delete()
+        val leftover = stop()
+        runCatching { leftover?.delete() }
+    }
+
+    /** Releases without producing a file (used when leaving the screen). */
+    fun release() {
+        val rec = recorder
+        recorder = null
+        startedAt = 0
+        if (rec != null) {
+            runCatching { rec.stop() }
+            runCatching { rec.release() }
+        }
+        runCatching { file?.delete() }
         file = null
     }
 }

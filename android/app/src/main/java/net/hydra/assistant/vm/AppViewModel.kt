@@ -80,6 +80,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Last real processing stage reported by the server (never invented). */
     var stageText by mutableStateOf<String?>(null)
         private set
+    /** Language from the user's profile: drives STT and TTS. */
+    var profileLanguage by mutableStateOf("pl")
+        private set
     var draftAssistant by mutableStateOf("")
         private set
     /** Verified routing metadata of the last answer: provider + concrete model. */
@@ -279,6 +282,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadBootstrap() {
         try {
             bootstrap = api.bootstrap()
+            runCatching {
+                val prefs = api.preferences()
+                (prefs["language"] as? kotlinx.serialization.json.JsonPrimitive)
+                    ?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                        profileLanguage = if (it.lowercase().startsWith("en")) "en" else "pl"
+                    }
+            }
             bootstrap?.let { b ->
                 if (b.aliases.isNotEmpty() && selectedModel !in b.aliases) selectedModel = b.aliases.first()
             }
@@ -424,7 +434,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun send(text: String) {
+    fun send(text: String, voice: Boolean = false) {
         val id = currentId ?: return
         if ((text.isBlank() && pendingAttachments.isEmpty()) || streaming) return
         val outgoing = pendingAttachments
@@ -446,7 +456,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         streamJob = viewModelScope.launch {
             try {
                 api.streamMessage(id, text.trim(), selectedModel,
-                    outgoing.map { it.id }) { event ->
+                    outgoing.map { it.id }, voice) { event ->
                     when (event) {
                         is SseEvent.Stage -> stageText = stageLabel(event.stage, event.ms)
                         is SseEvent.Chunk -> draftAssistant += event.text

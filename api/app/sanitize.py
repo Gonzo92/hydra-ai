@@ -162,3 +162,43 @@ def finalize_tool_text(content: str, created: list[dict], failed: list[dict]) ->
         if notice not in text:
             text = text.rstrip() + "\n\n" + notice
     return text.strip()
+
+
+_METADATA_BLOCK = re.compile(
+    r"(?im)^\s*(?:\*\*)?metadata(?:\*\*)?\s*:?\s*\n(?:\s*[-*•].*\n?)+")
+_METADATA_LINES = re.compile(
+    r"(?im)^\s*(?:\*\*)?(provider|model|alias|routing|zero_cost|tokens?)(?:\*\*)?\s*:.*\n?")
+_UNSPECIFIED = re.compile(r"(?i)\b(unspecified|nieokre[sś]lony|unknown model)\b")
+
+
+def strip_metadata_block(text: str) -> str:
+    """Remove provider/model metadata dumps a model may append on its own.
+
+    The verified routing lives in structured fields, never in prose. Only whole
+    metadata blocks are removed, so a user who asks for a technical table keeps it.
+    """
+    if not text:
+        return text
+    out = _METADATA_BLOCK.sub("", text)
+    stripped = out.strip()
+    # a bare "provider: ... / model: ..." dump is metadata too
+    if any(_UNSPECIFIED.search(line) for line in stripped.splitlines()):
+        lines = [line for line in stripped.splitlines()
+                 if not _METADATA_LINES.match(line) and not _UNSPECIFIED.search(line)]
+        out = "\n".join(lines)
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    return out.strip()
+
+
+VOICE_MARKDOWN = re.compile(r"(^|\s)(#{1,6}\s|\*\*|__|`|\[[^\]]*\]\([^)]*\))")
+VOICE_BULLETS = re.compile(r"(?m)^\s*[-*•]\s+")
+
+
+def for_speech_style(text: str) -> str:
+    """Flatten markdown-ish formatting for a spoken answer."""
+    if not text:
+        return text
+    out = VOICE_BULLETS.sub("", text)
+    out = out.replace("**", "").replace("__", "").replace("`", "")
+    out = re.sub(r"^#{1,6}\s*", "", out, flags=re.MULTILINE)
+    return re.sub(r"[ \t]+", " ", out).strip()

@@ -162,6 +162,20 @@ Not implemented yet: image generation, STT, TTS, voice mode, camera capture.
 | Device validation | **NOT DONE** — requires a physical phone |
 
 
+
+## Voice quality (Phase 10.3)
+
+| Check | Result |
+| --- | --- |
+| Crash after STT | fixed: `PatternSyntaxException` in `cleanForSpeech` (unmatched `}`) |
+| Metadata in replies | prompt forbids it; stripped in backend and before TTS |
+| Language | profile language injected; greetings deterministic in Polish |
+| STT language | `?language=pl` on every call (21/21 in the API log) |
+| Silent / hallucinated audio | rejected ("Nie słyszę Cię") |
+| Device run 0.1.7 | 0 FATAL, 0 ANR; 6-turn Polish voice conversation |
+| Android regression tests | 5/5 (`SpeechCleanTest`) |
+
+
 ## Known limitations
 
 - **Git object corruption — repaired 2026-11-27.** Two loose objects in `.git`

@@ -265,12 +265,14 @@ class Api(private val store: SecureStore) {
         text: String,
         model: String,
         attachments: List<String> = emptyList(),
+        voice: Boolean = false,
         onEvent: (SseEvent) -> Unit,
     ) = withContext(Dispatchers.IO) {
         val body = buildJsonObject {
             put("content", text)
             put("model", model)
             put("stream", true)
+            if (voice) put("voice", true)
             if (attachments.isNotEmpty()) {
                 put("attachments", JsonArray(attachments.map { JsonPrimitive(it) }))
             }

@@ -1,5 +1,66 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 10.3: voice quality and the crash root cause
+
+**The crash (0.1.5/0.1.6)**
+
+```
+java.util.regex.PatternSyntaxException: Syntax error in regexp pattern near index 36
+\{[^{}]*"(tool|arguments|ok)"[^{}]*}
+  at SpeechPlayer.cleanForSpeech(SpeechEngine.kt:130)
+  at SpeechPlayer.speak(...)
+  at VoiceModeScreenKt.awaitSpeak(...)   ← after STT returned
+```
+
+Android's ICU engine rejects the unmatched `}`. TTS only starts after a
+transcription and an answer, which is why the app died "after recognising
+speech". Fixed by escaping braces, compiling the patterns once, and wrapping
+`speak()` so no engine error can kill the process.
+
+**Metadata leak**
+
+The system prompt itself invited it ("the provider/model is attached as
+metadata"), so models printed `metadata: provider: …`. The prompt now forbids
+metadata, and `_visible_content()` strips metadata blocks before storage; the
+Android TTS cleaner strips them again before speaking.
+
+**Language**
+
+The profile language (`user_preferences.language`) is injected into the system
+prompt in Polish *and* English, with an extra hint for very short inputs.
+Greetings ("Halo?", "Cześć", "Siema", "Dziękuję") are answered deterministically
+in Polish with zero tokens — that removes the "Halo?" → Indonesian failure.
+TTS is configured with the same locale.
+
+**Spoken profile**
+
+`voice: true` adds a spoken-style instruction: one to three short sentences, no
+markdown, no lists, no metadata. Speech output is flattened (`for_speech_style`).
+
+**STT quality**
+
+- `language=pl` is sent from the profile (verified in the API log: every call is
+  `?language=pl`).
+- Obvious hallucinations ("Dziękuję za oglądanie", "Zdjęcia", "Napisy…") are
+  rejected instead of shown.
+- The client refuses to send a silent clip (peak < 5) and says "Nie słyszę Cię".
+- Root cause for truncated words: AppOps forces `RECORD_AUDIO: foreground`; when
+  recording starts outside that state the OS silences it. The recorder now
+  reports failure instead of producing an empty file.
+
+**Verified on the device (SM-S952B, 0.1.7)**
+
+- 0 FATAL / ANR / PatternSyntaxException / "Already resumed" in 3.6 MB of logcat.
+- 8 recording cycles, 21 `POST /stt?language=pl` → all HTTP 200.
+- One 6-turn voice conversation, Polish throughout, correct skills:
+  `skill:greeting` → "Słucham — o co chodzi?", `skill:railway` → real 15:00
+  departure, free-form answers in Polish.
+- 5/5 Android regression tests (`SpeechCleanTest`).
+
+**Still open:** sentence-level TTS streaming (we speak after the full answer),
+true VAD (amplitude heuristic), and full-duplex audio.
+
+
 ## 2026-11-27 — Phase 10.2: native voice
 
 **P0 — completed the previous milestone**
