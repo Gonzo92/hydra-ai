@@ -1,5 +1,77 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 10.4: streaming speech, adaptive VAD, context
+
+**Streaming speech (P0)**
+
+TTS no longer waits for the whole answer. The voice loop reads
+`vm.draftAssistant`, cuts complete sentences (>= 25 chars, terminator followed by
+space), queues them with `QUEUE_ADD` and tracks how much was already spoken, so
+nothing is repeated or skipped. Measured on the device: the longest turn had its
+first audible output at 2 463 ms while the turn ended at 17 634 ms — speech
+started ~15 s before generation finished. History still stores the complete
+sanitised text.
+
+**Adaptive VAD (P1)**
+
+Replaced the fixed amplitude threshold with a per-turn noise floor (median of the
+first 420 ms) and a threshold of `max(7, floor * 2.5)`; end-of-speech is
+configurable (600–2500 ms) and the pre-roll is inherent because recording starts
+before the detector decides. A clip whose peak never crosses the threshold is
+discarded with "Nie słyszę Cię" instead of being sent to Whisper. WebRTC VAD and
+Silero were evaluated but not adopted: both need native binaries and neither
+could be benchmarked on the device within this phase.
+
+**Voice settings (P2)**
+
+Settings → Głos: conversation language, speed (0.5–2.0), pitch (0.6–1.6),
+end-of-speech sensitivity, automatic spoken replies (also in text chat), response
+length (short/normal/detailed → `voice_length` sent to the server) and the list
+of **actually installed** offline voices with preview. No voice is invented.
+
+**Context awareness (P3)**
+
+Deterministic skills for time, date, weekday and relative dates (jutro, wczoraj,
+pojutrze, „w poniedziałek”, „za N dni”), using the profile timezone
+(`user_preferences.timezone`, default Europe/Warsaw). The verified date/time is
+also injected into the model context. Live: „Która godzina?” → `Jest 14:22
+(Europe/Warsaw).`, „Jaki dziś dzień?” → `Dziś piątek, 27 listopada 2026.`
+
+**Interruption (P4)**
+
+Przerwij stops TTS, clears the queue, cancels inference (`stopStreaming`) and
+returns to listening. Voice-based interruption and echo cancellation were **not**
+implemented — not verified on hardware, so not claimed.
+
+**Conversation (P5)**
+
+The spoken prompt forbids repeated greetings, asks for one to three short
+sentences and keeps memory/skills. Follow-ups work: after a railway question the
+model referenced the saved commute route.
+
+**Image generation (P6)**
+
+Still unavailable; no genuinely free provider was verified. Capability stays
+`available: false`.
+
+**Device measurements (0.1.8, SM-S952B)**
+
+| Metric | p50 | p95 |
+| --- | --- | --- |
+| Speech end → transcription (n=6) | 453 ms | 488 ms |
+| Transcription → first token (n=4) | 2 269 ms | 2 579 ms |
+| Transcription → first audible speech (deterministic) | 128 ms | — |
+| Transcription → first audible speech (LLM turns) | ~2 400 ms | 2 583 ms |
+| Full turn including playback (n=5) | 12 615 ms | 17 634 ms |
+
+0 FATAL / ANR in 15 MB of logcat across 5 turns, dictation, interruption and the
+settings screen.
+
+**Still open:** WebRTC/Silero VAD benchmark, acoustic echo cancellation,
+voice-based interruption, sentence-level timing of the very first token on
+deterministic replies (they arrive as one message, not chunks).
+
+
 ## 2026-11-27 — Phase 10.3: voice quality and the crash root cause
 
 **The crash (0.1.5/0.1.6)**

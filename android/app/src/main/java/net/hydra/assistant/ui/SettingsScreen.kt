@@ -32,6 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.hydra.assistant.vm.AppViewModel
+import net.hydra.assistant.voice.SpeechPlayer
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, onOpenAdmin: () -> Unit = {}) {
@@ -85,6 +90,155 @@ fun SettingsScreen(vm: AppViewModel, onOpenAdmin: () -> Unit = {}) {
                         "Użytkownicy, kody zaproszeń, urządzenia, rejestracja.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Obsidian.Muted,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        SectionLabel("Głos")
+        val context = LocalContext.current
+        val player = remember { SpeechPlayer(context) }
+        var voiceList by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+        var playerReady by remember { mutableStateOf(false) }
+        DisposableEffect(vm.profileLanguage) {
+            player.init { ready ->
+                playerReady = ready
+                if (ready) {
+                    player.configure(vm.profileLanguage, vm.voiceSpeed, vm.voicePitch, vm.ttsVoice)
+                    voiceList = player.voices()
+                }
+            }
+            onDispose { player.shutdown() }
+        }
+        ObsidianPanel {
+            Column {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Język rozmowy", style = MaterialTheme.typography.bodyLarge, color = Obsidian.Text)
+                    Spacer(Modifier.weight(1f))
+                    listOf("pl" to "Polski", "en" to "English").forEach { (code, label) ->
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (vm.profileLanguage == code) Obsidian.Text else Obsidian.Dim,
+                            modifier = Modifier
+                                .padding(start = 12.dp)
+                                .clickable { vm.updateProfileLanguage(code) }
+                                .padding(vertical = 8.dp),
+                        )
+                    }
+                }
+                DividerLine(Modifier.padding(vertical = 8.dp))
+                Text(
+                    "Tempo mowy: ${"%.1f".format(vm.voiceSpeed)}×",
+                    style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted,
+                )
+                Slider(
+                    value = vm.voiceSpeed,
+                    onValueChange = { vm.updateVoiceSpeed(it) },
+                    valueRange = 0.5f..2.0f,
+                    steps = 5,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Obsidian.Text, activeTrackColor = Obsidian.Text,
+                        inactiveTrackColor = Obsidian.SurfaceHigh,
+                    ),
+                )
+                Text(
+                    "Wysokość głosu: ${"%.1f".format(vm.voicePitch)}",
+                    style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted,
+                )
+                Slider(
+                    value = vm.voicePitch,
+                    onValueChange = { vm.updateVoicePitch(it) },
+                    valueRange = 0.6f..1.6f,
+                    steps = 4,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Obsidian.Text, activeTrackColor = Obsidian.Text,
+                        inactiveTrackColor = Obsidian.SurfaceHigh,
+                    ),
+                )
+                Text(
+                    "Koniec mowy po ${vm.vadSilenceMs} ms ciszy",
+                    style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted,
+                )
+                Slider(
+                    value = vm.vadSilenceMs.toFloat(),
+                    onValueChange = { vm.updateVadSilence(it.toInt()) },
+                    valueRange = 600f..2500f,
+                    steps = 8,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Obsidian.Text, activeTrackColor = Obsidian.Text,
+                        inactiveTrackColor = Obsidian.SurfaceHigh,
+                    ),
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Czytaj odpowiedzi automatycznie",
+                        style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = vm.autoSpeak,
+                        onCheckedChange = { vm.updateAutoSpeak(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Obsidian.Bg, checkedTrackColor = Obsidian.Text,
+                            uncheckedThumbColor = Obsidian.Muted,
+                            uncheckedTrackColor = Obsidian.SurfaceHigh,
+                        ),
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Długość odpowiedzi",
+                        style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted,
+                        modifier = Modifier.weight(1f),
+                    )
+                    listOf("short" to "krótka", "normal" to "zwykła", "detailed" to "szersza")
+                        .forEach { (key, label) ->
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (vm.voiceLength == key) Obsidian.Text else Obsidian.Dim,
+                                modifier = Modifier
+                                    .padding(start = 10.dp)
+                                    .clickable { vm.updateVoiceLength(key) }
+                                    .padding(vertical = 8.dp),
+                            )
+                        }
+                }
+                if (voiceList.isNotEmpty()) {
+                    DividerLine(Modifier.padding(vertical = 8.dp))
+                    Text(
+                        "Głosy zainstalowane (${voiceList.size})",
+                        style = MaterialTheme.typography.labelSmall, color = Obsidian.Dim,
+                    )
+                    voiceList.take(6).forEach { (name, label) ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (vm.ttsVoice == name) Obsidian.Text else Obsidian.Muted,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                "posłuchaj",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Obsidian.Dim,
+                                modifier = Modifier
+                                    .clickable {
+                                        vm.updateTtsVoice(name)
+                                        player.configure(vm.profileLanguage, vm.voiceSpeed,
+                                                         vm.voicePitch, name)
+                                        player.speak("Tak będzie brzmiała moja odpowiedź.")
+                                    }
+                                    .padding(8.dp),
+                            )
+                        }
+                    }
+                } else if (playerReady) {
+                    Text(
+                        "Brak dodatkowych głosów offline — używam domyślnego systemowego.",
+                        style = MaterialTheme.typography.bodyMedium, color = Obsidian.Dim,
                     )
                 }
             }

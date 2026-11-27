@@ -100,6 +100,24 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit, onOpenVoice: () -> Unit = {
         speaker.init()
         onDispose { speaker.shutdown(); recorder.cancel() }
     }
+
+    // Automatic spoken replies in text chat (the Voice section switch).
+    val exposureSpeaker = remember { SpeechPlayer(context) }
+    var lastSpokenId by remember { mutableStateOf<Long?>(null) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        exposureSpeaker.init()
+        onDispose { exposureSpeaker.shutdown() }
+    }
+    androidx.compose.runtime.LaunchedEffect(vm.autoSpeak, vm.current?.messages?.size ?: 0, vm.streaming) {
+        if (vm.autoSpeak && !vm.streaming) {
+            val last = vm.current?.messages?.lastOrNull { it.role == "assistant" }
+            if (last != null && last.id != lastSpokenId) {
+                lastSpokenId = last.id
+                exposureSpeaker.configure(vm.profileLanguage, vm.voiceSpeed, vm.voicePitch, vm.ttsVoice)
+                exposureSpeaker.speak(last.content)
+            }
+        }
+    }
     val listState = rememberLazyListState()
     val messages = vm.current?.messages.orEmpty()
     val total = messages.size + if (vm.streaming && vm.draftAssistant.isNotEmpty()) 1 else 0

@@ -83,6 +83,62 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Language from the user's profile: drives STT and TTS. */
     var profileLanguage by mutableStateOf("pl")
         private set
+
+    // ---- voice preferences (persisted locally, never sent as content)
+    var voiceSpeed by mutableStateOf((store.get(KEY_VOICE_SPEED) ?: "1.0").toFloat())
+        private set
+    var voicePitch by mutableStateOf((store.get(KEY_VOICE_PITCH) ?: "1.0").toFloat())
+        private set
+    var autoSpeak by mutableStateOf(store.get(KEY_AUTO_SPEAK) == "1")
+        private set
+    var vadSilenceMs by mutableStateOf((store.get(KEY_VAD_SILENCE) ?: "1200").toInt())
+        private set
+    var ttsVoice by mutableStateOf(store.get(KEY_TTS_VOICE))
+        private set
+    var voiceLength by mutableStateOf(store.get(KEY_VOICE_LENGTH) ?: "normal")
+        private set
+
+    fun updateProfileLanguage(code: String) {
+        val lang = if (code.lowercase().startsWith("en")) "en" else "pl"
+        profileLanguage = lang
+        viewModelScope.launch {
+            runCatching { api.putPreferences(mapOf("language" to JsonPrimitive(lang))) }
+        }
+    }
+
+    fun updateVoiceSpeed(value: Float) {
+        voiceSpeed = value.coerceIn(0.5f, 2.0f)
+        store.put(KEY_VOICE_SPEED, voiceSpeed.toString())
+    }
+
+    fun updateVoicePitch(value: Float) {
+        voicePitch = value.coerceIn(0.5f, 2.0f)
+        store.put(KEY_VOICE_PITCH, voicePitch.toString())
+    }
+
+    fun updateAutoSpeak(value: Boolean) {
+        autoSpeak = value
+        store.put(KEY_AUTO_SPEAK, if (value) "1" else "0")
+    }
+
+    fun updateVadSilence(ms: Int) {
+        vadSilenceMs = ms.coerceIn(600, 2500)
+        store.put(KEY_VAD_SILENCE, vadSilenceMs.toString())
+    }
+
+    fun updateTtsVoice(name: String?) {
+        ttsVoice = name
+        if (name.isNullOrBlank()) store.remove(KEY_TTS_VOICE) else store.put(KEY_TTS_VOICE, name)
+    }
+
+    fun updateVoiceLength(value: String) {
+        if (value !in setOf("short", "normal", "detailed")) return
+        voiceLength = value
+        store.put(KEY_VOICE_LENGTH, value)
+        viewModelScope.launch {
+            runCatching { api.putPreferences(mapOf("voice_length" to JsonPrimitive(value))) }
+        }
+    }
     var draftAssistant by mutableStateOf("")
         private set
     /** Verified routing metadata of the last answer: provider + concrete model. */
@@ -825,5 +881,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_PIN = "cert_pin"
         private const val KEY_INSECURE = "tls_insecure"
         private const val KEY_PAIRED = "paired"
+        private const val KEY_VOICE_SPEED = "voice_speed"
+        private const val KEY_VOICE_PITCH = "voice_pitch"
+        private const val KEY_AUTO_SPEAK = "voice_auto_speak"
+        private const val KEY_VAD_SILENCE = "voice_vad_silence"
+        private const val KEY_TTS_VOICE = "voice_tts_name"
+        private const val KEY_VOICE_LENGTH = "voice_length"
     }
 }

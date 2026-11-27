@@ -21,7 +21,10 @@ class SpeechPlayer(private val context: Context) {
 
     private var tts: TextToSpeech? = null
     private var ready = false
+    private var pending = 0
     private var rate = 1.0f
+    private var pitch = 1.0f
+    private var voiceName: String? = null
     private var language = "pl"
     private var onDone: (() -> Unit)? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -40,11 +43,13 @@ class SpeechPlayer(private val context: Context) {
                 engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
                     override fun onDone(utteranceId: String?) {
-                        abandonFocus()
+                        pending = (pending - 1).coerceAtLeast(0)
+                        if (pending == 0) abandonFocus()
                         onDone?.invoke()
                     }
                     override fun onError(utteranceId: String?) {
-                        abandonFocus()
+                        pending = (pending - 1).coerceAtLeast(0)
+                        if (pending == 0) abandonFocus()
                         onDone?.invoke()
                     }
                 })
@@ -54,14 +59,54 @@ class SpeechPlayer(private val context: Context) {
         tts = engine
     }
 
-    fun configure(languageCode: String, speed: Float) {
+    fun configure(languageCode: String, speed: Float, pitchValue: Float = 1.0f,
+                  preferredVoice: String? = null) {
         language = if (languageCode.lowercase().startsWith("en")) "en" else "pl"
         rate = speed.coerceIn(0.5f, 2.0f)
+        pitch = pitchValue.coerceIn(0.5f, 2.0f)
+        voiceName = preferredVoice
         if (ready) {
-            tts?.setSpeechRate(rate)
-            tts?.setLanguage(localeFor(language))
+            runCatching {
+                tts?.setSpeechRate(rate)
+                tts?.setPitch(pitch)
+                tts?.setLanguage(localeFor(language))
+                preferredVoice?.let { name ->
+                    tts?.voices?.firstOrNull { it.name == name }?.let { tts?.voice = it }
+                }
+            }
         }
     }
+
+    /** Installed voices for the current language. Never invents entries. */
+    fun voices(): List<Pair<String, String>> = runCatching {
+        val wanted = localeFor(language).language
+        (tts?.voices ?: emptySet())
+            .filter { it.locale.language == wanted && !it.isNetworkConnectionRequired }
+            .map { it.name to (it.name.substringAfterLast('/').ifBlank { it.name }) }
+            .distinctBy { it.first }
+            .sortedBy { it.second }
+    }.getOrDefault(emptyList())
+
+    fun speakQueued(text: String) {
+        if (!ready) return
+        val clean = cleanForSpeech(text)
+        if (clean.isBlank()) return
+        pending += 1
+        runCatching { tts?.speak(clean, TextToSpeech.QUEUE_ADD, null, "q-${System.nanoTime()}") }
+    }
+
+    /** Stops playback and drops everything still queued. */
+    fun stopAll() {
+        onDone = null
+        pending = 0
+        runCatching { tts?.stop() }
+        abandonFocus()
+    }
+
+    /** True while something is queued or being spoken. */
+    fun isSpeaking(): Boolean = runCatching {
+        pending > 0 || (tts?.isSpeaking == true)
+    }.getOrDefault(false)
 
     fun available(): Boolean = ready
 
@@ -77,6 +122,7 @@ class SpeechPlayer(private val context: Context) {
             return
         }
         onDone = done
+        pending = 1
         runCatching {
             requestFocus()
             val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null,

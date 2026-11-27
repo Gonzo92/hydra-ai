@@ -272,6 +272,13 @@ def _build_context(conv: dict, user_text: str, owner: str,
             "The user's language is English. Always answer in English unless the user "
             "explicitly asks for another language."
         )
+    try:
+        now_local = datetime.now(_user_tz(owner))
+        language_rule += (f" Bieżąca data i godzina (zweryfikowane): {now_local:%Y-%m-%d %H:%M} "
+                          f"{now_local.tzinfo.key}, {_WEEKDAYS_PL[now_local.weekday()]}. "
+                          "Użyj tego, gdy pytanie dotyczy czasu; nigdy nie zmyślaj godziny.")
+    except Exception:  # noqa: BLE001
+        pass
     short_input = len((user_text or "").split()) <= 3
     if short_input:
         language_rule += (
@@ -284,10 +291,14 @@ def _build_context(conv: dict, user_text: str, owner: str,
     if behavior:
         msgs.append({"role": "system", "content": f"User preferences: {behavior}"})
     if voice:
+        length = str(_pref(owner, "voice_length", "normal"))
+        target = {"short": "one short sentence", "detailed": "up to four short sentences"}.get(
+            length, "one to three short sentences")
         msgs.append({"role": "system", "content": (
-            "This turn is spoken aloud. Answer as in a natural conversation: one to three "
-            "short sentences, no markdown, no bullet lists, no headings, no metadata, no "
-            "repeated descriptions of your architecture. Get straight to the answer.")})
+            f"This turn is spoken aloud. Answer as in a natural conversation: {target}, no "
+            "markdown, no bullet lists, no headings, no metadata, no repeated descriptions of "
+            "your architecture. Do not greet again if the conversation already started. Get "
+            "straight to the answer.")})
     if mems:
         lines = []
         for m in mems:
@@ -956,6 +967,84 @@ def _route_preference_reply(owner: str, text: str) -> dict | None:
             "provider": "skill:memory", "model": "local", "tokens": 0, "sources": []}
 
 
+# ------------------------------------------------------------------ time & date
+
+_WEEKDAYS_PL = ("poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela")
+_MONTHS_PL = ("stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca",
+              "sierpnia", "września", "października", "listopada", "grudnia")
+
+TIME_ASK_RE = re.compile(
+    r"\b(kt[oó]ra (jest )?godzina|jaka (jest )?godzina|kt[oó]ry (jest )?godzina|"
+    r"podaj (czas|godzin[eę])|what time is it|current time)\b", re.IGNORECASE)
+DATE_ASK_RE = re.compile(
+    r"\b(jaki (jest )?(dzi[sś]|mamy)( (dzi[sś]|dzisiaj))? (dzie[nń]|data)|"
+    r"jaka (jest )?(dzi[sś] |dzisiaj )?data|kt[oó]ry mamy dzie[nń]|"
+    r"what('s| is) the date|today'?s date)\b", re.IGNORECASE)
+WEEKDAY_ASK_RE = re.compile(
+    r"\b(jaki (jest )?dzi[sś] dzie[nń] tygodnia|which day is it|day of the week)\b",
+    re.IGNORECASE)
+RELATIVE_RE = re.compile(r"\b(jutro|wczoraj|pojutrze|za\s+(\d{1,2})\s+dni|"
+                         r"w\s+(poniedzia[łl]ek|wtorek|[sś]rod[eę]|czwartek|pi[aą]tek|"
+                         r"sobot[eę]|niedziel[eę]))\b", re.IGNORECASE)
+
+
+def _user_tz(owner: str):
+    name = str(_pref(owner, "timezone", "Europe/Warsaw") or "Europe/Warsaw")
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(name)
+    except Exception:  # noqa: BLE001
+        from zoneinfo import ZoneInfo
+        return ZoneInfo("Europe/Warsaw")
+
+
+def _spell_date(dt) -> str:
+    return f"{_WEEKDAYS_PL[dt.weekday()]}, {dt.day} {_MONTHS_PL[dt.month - 1]} {dt.year}"
+
+
+def _time_reply(owner: str, text: str) -> dict | None:
+    """Clock, date and relative dates without a language model."""
+    from datetime import timedelta
+    now = datetime.now(_user_tz(owner))
+    base = {"provider": "skill:time", "model": "local", "tokens": 0, "sources": []}
+
+    if TIME_ASK_RE.search(text):
+        return {**base, "content": f"Jest {now:%H:%M} ({now.tzinfo.key})."}
+
+    if WEEKDAY_ASK_RE.search(text):
+        return {**base, "content": f"Dziś {_spell_date(now)}."}
+
+    if DATE_ASK_RE.search(text):
+        return {**base, "content": f"Dziś {_spell_date(now)}."}
+
+    relative = RELATIVE_RE.search(text or "")
+    if relative:
+        word = relative.group(1).lower()
+        if word == "jutro":
+            target, label = now + timedelta(days=1), "Jutro"
+        elif word == "wczoraj":
+            target, label = now - timedelta(days=1), "Wczoraj"
+        elif word == "pojutrze":
+            target, label = now + timedelta(days=2), "Pojutrze"
+        elif relative.group(2):
+            days = int(relative.group(2))
+            target, label = now + timedelta(days=days), f"Za {days} dni"
+        else:
+            name = relative.group(3).lower()
+            target = None
+            for index, day in enumerate(_WEEKDAYS_PL):
+                stem = day[:4]
+                if name.startswith(stem[:3]) or stem.startswith(name[:3]):
+                    ahead = (index - now.weekday()) % 7 or 7
+                    target = now + timedelta(days=ahead)
+                    label = f"W {day}"
+                    break
+            if target is None:
+                return None
+        return {**base, "content": f"{label} to {_spell_date(target)}."}
+    return None
+
+
 def _greeting_reply(owner: str, text: str) -> dict | None:
     """A greeting is not worth an inference call — and weak models answer it in
     the wrong language ("Halo?" is also an Indonesian greeting)."""
@@ -981,6 +1070,9 @@ def _deterministic_reply(owner: str, conv: dict, text: str) -> dict | None:
     greeting = _greeting_reply(owner, text)
     if greeting is not None:
         return greeting
+    clock = _time_reply(owner, text)
+    if clock is not None:
+        return clock
     for handler in (_route_preference_reply, _memory_reply):
         reply = handler(owner, text)
         if reply is not None:

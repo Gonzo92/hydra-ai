@@ -176,6 +176,21 @@ Not implemented yet: image generation, STT, TTS, voice mode, camera capture.
 | Android regression tests | 5/5 (`SpeechCleanTest`) |
 
 
+
+## Voice experience (Phase 10.4)
+
+| Check | Result |
+| --- | --- |
+| Streaming TTS | sentence by sentence; first audio 2 463 ms vs turn end 17 634 ms |
+| VAD | adaptive noise floor + configurable 600–2500 ms end-of-speech |
+| Voice settings | language, speed, pitch, voices (installed only), auto-speak, length |
+| Time/date skills | deterministic, profile timezone, 0 tokens |
+| Interruption | stops TTS, clears queue, cancels inference |
+| Device run 0.1.8 | 0 FATAL / ANR, 5 turns + dictation |
+| STT latency | p50 453 ms / p95 488 ms |
+| TTFT | p50 2 269 ms / p95 2 579 ms (free-tier providers) |
+
+
 ## Known limitations
 
 - **Git object corruption — repaired 2026-11-27.** Two loose objects in `.git`

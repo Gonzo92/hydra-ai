@@ -2,6 +2,7 @@ package net.hydra.assistant.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -44,13 +45,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.suspendCancellableCoroutine
 import net.hydra.assistant.voice.SpeechPlayer
 import net.hydra.assistant.voice.SpeechRecorder
 import net.hydra.assistant.vm.AppViewModel
-import kotlin.coroutines.resume
+import kotlin.math.max
 
 enum class VoicePhase { LISTENING, RECORDING, TRANSCRIBING, THINKING, SPEAKING, MUTED, ERROR }
+
+private const val TAG = "HYDRA_VOICE"
 
 @Composable
 fun VoiceModeScreen(vm: AppViewModel, onClose: () -> Unit) {
@@ -73,127 +75,189 @@ fun VoiceModeScreen(vm: AppViewModel, onClose: () -> Unit) {
 
     DisposableEffect(Unit) {
         speaker.init { speechReady = it }
-        speaker.configure(vm.profileLanguage, 1.0f)
+        speaker.configure(vm.profileLanguage, vm.voiceSpeed, vm.voicePitch, vm.ttsVoice)
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
         onDispose {
-            recorder.cancel()
+            recorder.release()
             speaker.shutdown()
         }
     }
 
-    // Turn loop: listen -> transcribe -> send -> speak -> listen. Strictly
-    // sequential, so the microphone never picks up our own speaker.
-    LaunchedEffect(session, muted) {
-        if (muted) {
-            phase = VoicePhase.MUTED
-            return@LaunchedEffect
-        }
+    LaunchedEffect(session, muted, vm.vadSilenceMs) {
+        if (muted) { phase = VoicePhase.MUTED; return@LaunchedEffect }
         while (true) {
-          try {
-            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED) {
-                delay(300); continue
-            }
-            phase = VoicePhase.LISTENING
-            notice = null
-            runCatching { speaker.stop() }
-            delay(250)
-            if (recorder.start() == null) {
-                notice = "Mikrofon jest zajęty. Spróbuję ponownie."
+            try {
+                // ---------------- LISTEN
+                phase = VoicePhase.LISTENING
+                notice = null
+                runCatching { speaker.stopAll() }
+                delay(250)
+                if (recorder.start() == null) {
+                    notice = "Mikrofon jest zajęty. Spróbuję ponownie."
+                    phase = VoicePhase.ERROR
+                    delay(1200)
+                    continue
+                }
+                phase = VoicePhase.RECORDING
+
+                // Adaptive noise floor from the first 400 ms, so a fan or a TV
+                // does not count as speech. Pre-roll is inherent: we record
+                // before the detector decides anything.
+                val calibration = mutableListOf<Int>()
+                var noiseFloor = -1
+                var peak = 0
+                var quietFor = 0L
+                val started = System.currentTimeMillis()
+                while (true) {
+                    delay(80)
+                    val amp = recorder.amplitude()
+                    level = amp
+                    val elapsed = System.currentTimeMillis() - started
+                    if (elapsed < 420) {
+                        calibration.add(amp)
+                        if (calibration.size == 5) {
+                            noiseFloor = calibration.sorted()[calibration.size / 2]
+                        }
+                    }
+                    val floor = if (noiseFloor >= 0) noiseFloor else 4
+                    val threshold = max(7, (floor * 2.5f).toInt())
+                    if (amp > peak) peak = amp
+                    if (amp > threshold) quietFor = 0 else if (elapsed > 1200) quietFor += 80
+                    if (quietFor >= vm.vadSilenceMs || elapsed > 20000) break
+                }
+                level = 0
+                val file = recorder.stop() ?: break
+                val spokenEnough = peak >= max(9, (if (noiseFloor >= 0) noiseFloor else 4) * 2)
+                if (!spokenEnough) {
+                    file.delete()
+                    notice = "Nie słyszę Cię — sprawdź mikrofon i spróbuj jeszcze raz."
+                    phase = VoicePhase.ERROR
+                    delay(1000)
+                    continue
+                }
+
+                // ---------------- TRANSCRIBE
+                phase = VoicePhase.TRANSCRIBING
+                val tStt = System.currentTimeMillis()
+                val text = try {
+                    val bytes = file.readBytes()
+                    vm.api.transcribe(bytes, "audio/mp4", vm.profileLanguage).text.trim()
+                } catch (e: Exception) {
+                    notice = e.message ?: "Nie udało się rozpoznać mowy."
+                    ""
+                } finally {
+                    file.delete()
+                }
+                if (text.isBlank()) {
+                    phase = VoicePhase.ERROR
+                    delay(1200)
+                    continue
+                }
+                heard = text
+                Log.i(TAG, "stt_ms=${System.currentTimeMillis() - tStt} chars=${text.length}")
+
+                // ---------------- THINK + stream speech sentence by sentence
+                phase = VoicePhase.THINKING
+                val tSend = System.currentTimeMillis()
+                vm.send(text, voice = true)
+                var spoken = 0
+                var firstTokenAt = 0L
+                var spokenFirstAt = 0L
+                var draftSeen = ""
+                while (vm.streaming) {
+                    val draft = vm.draftAssistant
+                    if (draft.isNotEmpty() && firstTokenAt == 0L) {
+                        firstTokenAt = System.currentTimeMillis()
+                        Log.i(TAG, "ttft_ms=${firstTokenAt - tSend}")
+                    }
+                    draftSeen = draft
+                    val cut = sentenceBoundary(draft, spoken)
+                    if (cut > spoken && speechReady) {
+                        val chunk = draft.substring(spoken, cut)
+                        if (chunk.isNotBlank()) {
+                            speaker.speakQueued(chunk)
+                            if (spokenFirstAt == 0L) {
+                                spokenFirstAt = System.currentTimeMillis()
+                                Log.i(TAG, "tts_first_ms=${spokenFirstAt - tSend}")
+                            }
+                        }
+                        spoken = cut
+                    }
+                    delay(120)
+                }
+                val reply = vm.current?.messages?.lastOrNull { it.role == "assistant" }?.content.orEmpty()
+                answer = reply
+                if (speechReady) {
+                    val tail = when {
+                        reply.isEmpty() -> ""
+                        reply.startsWith(draftSeen) -> reply.substring(draftSeen.length)
+                        spoken == 0 -> reply
+                        else -> ""      // never repeat what was already spoken
+                    }
+                    if (tail.isNotBlank()) {
+                        speaker.speakQueued(tail)
+                        if (spokenFirstAt == 0L) {
+                            spokenFirstAt = System.currentTimeMillis()
+                            Log.i(TAG, "tts_first_ms=${spokenFirstAt - tSend}")
+                        }
+                    }
+                    phase = VoicePhase.SPEAKING
+                    val deadline = System.currentTimeMillis() + 60_000
+                    while (speaker.isSpeaking() && System.currentTimeMillis() < deadline) delay(150)
+                }
+                Log.i(TAG, "turn_ms=${System.currentTimeMillis() - tSend} spoken_chars=$spoken")
+                delay(200)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (e: Throwable) {
+                notice = e.message ?: e::class.java.simpleName
                 phase = VoicePhase.ERROR
+                runCatching { recorder.release() }
+                runCatching { speaker.stopAll() }
                 delay(1200)
-                continue
             }
-            phase = VoicePhase.RECORDING
-            val started = System.currentTimeMillis()
-            var quietFor = 0L
-            while (true) {
-                delay(80)
-                val amp = recorder.amplitude()
-                level = amp
-                val elapsed = System.currentTimeMillis() - started
-                if (amp < 6 && elapsed > 1500) quietFor += 80 else quietFor = 0
-                if (quietFor >= 1200 || elapsed > 20000) break
-            }
-            level = 0
-            val file = recorder.stop() ?: break
-            phase = VoicePhase.TRANSCRIBING
-            val text = try {
-                val bytes = file.readBytes()
-                val result = vm.api.transcribe(bytes, "audio/mp4", "pl")
-                result.text.trim()
-            } catch (e: Exception) {
-                notice = e.message ?: "Nie udało się rozpoznać mowy."
-                ""
-            } finally {
-                file.delete()
-            }
-            if (text.isBlank()) {
-                phase = VoicePhase.ERROR
-                delay(1500)
-                continue
-            }
-            heard = text
-            phase = VoicePhase.THINKING
-            vm.send(text, voice = true)
-            var waited = 0
-            while (vm.streaming && waited < 60000) { delay(100); waited += 100 }
-            val reply = vm.current?.messages?.lastOrNull { it.role == "assistant" }?.content.orEmpty()
-            answer = reply
-            if (reply.isNotBlank() && speechReady) {
-                phase = VoicePhase.SPEAKING
-                // A vendor TTS engine may never call back; never hang the loop.
-                withTimeoutOrNull(60_000) { awaitSpeak(speaker, reply) }
-            }
-            delay(200)
-          } catch (cancel: kotlinx.coroutines.CancellationException) {
-              throw cancel
-          } catch (e: Throwable) {
-              // Microphone, TTS, network and parse errors all land here: show a
-              // message and keep the session alive instead of crashing.
-              notice = e.message ?: e::class.java.simpleName
-              phase = VoicePhase.ERROR
-              runCatching { recorder.release() }
-              runCatching { speaker.stop() }
-              delay(1200)
-          }
         }
     }
 
     Column(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp),
+        Modifier.fillMaxSize().padding(horizontal = 24.dp),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             IconButton(onClick = { session++; onClose() }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Zakończ", tint = Obsidian.Text)
             }
             Text("Tryb głosowy", style = MaterialTheme.typography.titleMedium, color = Obsidian.Text)
+            Box(Modifier.size(48.dp))
         }
 
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 VoiceOrb(phase = phase, level = level)
                 Spacer(Modifier.height(24.dp))
                 Text(
                     phaseLabel(phase),
                     style = MaterialTheme.typography.titleMedium,
                     color = Obsidian.Text,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
                 if (heard.isNotBlank()) {
                     Text(
                         "„$heard”",
                         modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Obsidian.Muted,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Obsidian.Text,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(10.dp))
@@ -203,13 +267,19 @@ fun VoiceModeScreen(vm: AppViewModel, onClose: () -> Unit) {
                         answer.take(320),
                         modifier = Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Obsidian.Dim,
+                        color = Obsidian.Muted,
                         textAlign = TextAlign.Center,
                     )
                 }
                 notice?.let {
                     Spacer(Modifier.height(10.dp))
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = Obsidian.Danger)
+                    Text(
+                        it,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Obsidian.Danger,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
@@ -225,8 +295,9 @@ fun VoiceModeScreen(vm: AppViewModel, onClose: () -> Unit) {
             ) { muted = !muted }
 
             CircleAction(icon = Icons.Outlined.Close, label = "Przerwij") {
-                speaker.stop()
-                recorder.cancel()
+                speaker.stopAll()
+                vm.stopStreaming()
+                recorder.release()
                 session++
             }
 
@@ -235,8 +306,9 @@ fun VoiceModeScreen(vm: AppViewModel, onClose: () -> Unit) {
                 label = "Zakończ",
                 danger = true,
             ) {
-                speaker.stop()
-                recorder.cancel()
+                speaker.stopAll()
+                vm.stopStreaming()
+                recorder.release()
                 onClose()
             }
         }
@@ -269,6 +341,7 @@ private fun CircleAction(
 @Composable
 private fun VoiceOrb(phase: VoicePhase, level: Int) {
     val active = phase == VoicePhase.RECORDING || phase == VoicePhase.SPEAKING
+    val thinking = phase == VoicePhase.THINKING || phase == VoicePhase.TRANSCRIBING
     val pulse = if (active) level / 100f else 0f
     Canvas(Modifier.size(200.dp)) {
         val center = Offset(size.width / 2, size.height / 2)
@@ -277,7 +350,7 @@ private fun VoiceOrb(phase: VoicePhase, level: Int) {
         drawCircle(
             color = if (active) Obsidian.Text else Obsidian.Dim,
             radius = base * (1f + pulse * 0.45f),
-            style = Stroke(2f),
+            style = Stroke(if (thinking) 1.2f else 2f),
         )
         drawCircle(color = Obsidian.Text, radius = base * 0.18f)
     }
@@ -293,8 +366,20 @@ private fun phaseLabel(phase: VoicePhase): String = when (phase) {
     VoicePhase.ERROR -> "Spróbuj jeszcze raz"
 }
 
-private suspend fun awaitSpeak(speaker: SpeechPlayer, text: String) =
-    suspendCancellableCoroutine { cont ->
-        speaker.speak(text) { if (cont.isActive) cont.resume(Unit) }
-        cont.invokeOnCancellation { speaker.stop() }
+/** Last sentence terminator in `text` after `from`, or `from` when none is ready. */
+private fun sentenceBoundary(text: String, from: Int): Int {
+    if (text.length - from < 25) return from
+    var index = from
+    while (index < text.length) {
+        val ch = text[index]
+        if (ch == '.' || ch == '!' || ch == '?' || ch == '…' || ch == '\n') {
+            val next = text.getOrNull(index + 1)
+            if (next == null || next == ' ' || next == '\n') {
+                val end = index + 1
+                if (end - from >= 25) return end
+            }
+        }
+        index++
     }
+    return from
+}
