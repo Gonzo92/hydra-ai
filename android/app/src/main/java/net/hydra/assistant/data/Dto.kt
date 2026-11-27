@@ -329,3 +329,22 @@ data class NextAutomation(
     val skill: String? = null,
     val at: String? = null,
 )
+
+@Serializable
+data class AppNotificationDto(
+    val id: Long = 0,
+    val kind: String = "",
+    val title: String = "",
+    val body: String = "",
+    val url: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("read_at") val readAt: String? = null,
+    @SerialName("delivered_at") val deliveredAt: String? = null,
+    @SerialName("acknowledged_at") val acknowledgedAt: String? = null,
+)
+
+@Serializable
+data class NotificationHistoryDto(
+    val notifications: List<AppNotificationDto> = emptyList(),
+    val unread: Int = 0,
+)

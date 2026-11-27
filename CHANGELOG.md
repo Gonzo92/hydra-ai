@@ -1,5 +1,58 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 11.1: delivery reliability and completion
+
+**P0 — bounded retry, sweep, re-arming**
+
+- Failed syncs schedule a retry alarm with exponential backoff (30 s, 60 s,
+  2 min, 4 min, then 15 min cap). The counter is persisted, so a process death
+  does not reset it, and it is cleared on the first success.
+- New 15-minute **sweep** alarm, self-rearming, so a notification can never stay
+  undelivered forever. It is a safety net, not the primary path: the exact alarm
+  for the next scheduled run stays primary.
+- Every receiver re-arms after execution (`primary`, `sweep`, `retry`), including
+  after `BOOT_COMPLETED`.
+- Deduplication preserved: the notification tag is derived from the server id.
+
+**USE_EXACT_ALARM policy (reviewed, documented)**
+
+`USE_EXACT_ALARM` is auto-granted and is what made delivery work on Android 13+,
+but Google Play reserves it for apps whose core function is alarms or timers. A
+public build of a general assistant must ship with `SCHEDULE_EXACT_ALARM` plus a
+user-granted permission instead. This private build keeps `USE_EXACT_ALARM`; the
+switch is recorded in `docs/DECISIONS.md` (D18).
+
+**P1 — multi-device**
+
+An alarm-only design cannot know about a reminder created on another device; no
+amount of local scheduling fixes that without a push channel or polling. The
+sweep bounds the delay: **≤ 15 minutes** when the phone is awake, longer under
+Doze. No cloud dependency was introduced. Documented as a limitation, not a
+promise.
+
+**P2 — acknowledgment**
+
+- `GET /notifications` now returns `delivered_at` and `acknowledged_at` alongside
+  `read_at`; the Android client calls `/notifications/{id}/ack` when a
+  notification is tapped (the intent carries the id).
+- Delivery and acknowledgment stay separate states; history is available through
+  the same endpoint.
+
+**P3 — measured on the SM-S952B (screen locked, app backgrounded)**
+
+| Reminder | Row created | Delivered | Delay |
+| --- | --- | --- | --- |
+| Sprawdził piec (+2 min) | 15:27:07 | 15:27:35 | 28 s |
+| Wyrzucił karton (+4 min) | 15:29:07 | 15:29:35 | 28 s |
+| Zamknął okno (cancelled) | — | never created | — |
+
+Pending queue after the run: 0. Earlier verified: alarm → sync 173 ms.
+
+**Not executed in this pass:** reboot, airplane mode with recovery, removal from
+recent apps, Raspberry Pi restart, battery measurement. They remain open items;
+no claim is made about them.
+
+
 ## 2026-11-27 — Phase 11.1: native delivery verified on the device
 
 **First attempt failed and why**

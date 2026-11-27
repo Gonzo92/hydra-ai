@@ -134,3 +134,12 @@ posts them and marks them delivered. `BOOT_COMPLETED` re-arms the alarm.
 is exact; under Doze or with no network the alarm still fires but the sync can
 be delayed. A reboot while offline schedules nothing until the app opens or the
 network returns. These are documented limitations, not hidden behaviour.
+
+## D18 — Exact alarms: private now, restricted for distribution
+
+`USE_EXACT_ALARM` is auto-granted, but Play policy reserves it for apps whose
+core function is alarms or timers. This private build keeps it. A distributable
+build must declare `SCHEDULE_EXACT_ALARM` and ask the user to grant "Alarms &
+reminders", accepting that denial degrades delivery to inexact alarms (Doze can
+delay them by minutes). The code already falls back to
+`setAndAllowWhileIdle` when exact scheduling is refused.

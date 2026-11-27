@@ -20,28 +20,33 @@ import net.hydra.assistant.data.Api
 import net.hydra.assistant.data.PushNotificationDto
 import net.hydra.assistant.data.SecureStore
 import java.time.OffsetDateTime
+import kotlin.math.min
+import kotlin.math.pow
 
 /**
  * Native delivery without a cloud dependency.
  *
- * The server stays authoritative. The phone sets one exact alarm for the next
- * scheduled automation, wakes briefly when it fires, pulls only the pending
- * notifications, posts them and marks them delivered. No polling loop, no FCM.
+ * Three alarms, no polling loop:
+ *  - exact alarm at the next scheduled run (primary),
+ *  - 15-minute sweep as the safety net, so a reminder created from another
+ *    device is delivered even when this phone never scheduled it,
+ *  - retry alarm with exponential backoff when a sync fails (offline, Doze).
  *
- * Limits that are real on Android and are not hidden here:
- *  - exact alarms need SCHEDULE_EXACT_ALARM on 12+; without it the alarm is
- *    inexact and Doze may delay it;
- *  - a reboot while offline schedules nothing until the app opens or the next
- *    alarm fires;
- *  - Doze can delay background network by minutes.
+ * The server stays authoritative; the phone only mirrors delivery state.
  */
 object NativeNotifications {
 
     private const val CHANNEL_REMINDERS = "hydra_reminders"
     private const val CHANNEL_TASKS = "hydra_tasks"
     private const val CHANNEL_ALERTS = "hydra_alerts"
-    private const val ALARM_REQUEST = 4102
-    private const val REPOST_WINDOW_MS = 24 * 3600 * 1000L
+
+    private const val REQUEST_PRIMARY = 4102
+    private const val REQUEST_SWEEP = 4103
+    private const val REQUEST_RETRY = 4104
+
+    private const val SWEEP_INTERVAL_MS = 15 * 60 * 1000L
+    private const val MAX_BACKOFF_S = 900.0
+    private const val KEY_RETRY = "notify_retry_count"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -66,13 +71,13 @@ object NativeNotifications {
         else -> CHANNEL_TASKS
     }
 
-    fun exactAllowed(context: Context): Boolean = runCatching {
-        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
-            (context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true)
-    }.getOrDefault(false)
-
     fun canPost(context: Context): Boolean =
         NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    fun exactAllowed(context: Context): Boolean = runCatching {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            (context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true)
+    }.getOrDefault(false)
 
     fun post(context: Context, item: PushNotificationDto) {
         if (!canPost(context)) return
@@ -96,42 +101,72 @@ object NativeNotifications {
             .setContentIntent(pending)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
 
-        // Same id from the server means the same event: replacing the tag keeps
-        // a retry from producing a second alert.
+        // Same server id -> same event; the tag makes a retry replace, not duplicate.
         NotificationManagerCompat.from(context)
-            .notify(TAG_PREFIX + item.id, item.id.toInt(), builder.build())
+            .notify("hydra-${item.id}", item.id.toInt(), builder.build())
     }
 
-    private const val TAG_PREFIX = "hydra-"
-
-    /** Fetches pending notifications and schedules the next alarm. */
-    suspend fun syncNow(context: Context) {
+    fun markAcknowledged(context: Context, id: Long) {
         val store = SecureStore(context)
         val url = store.get("server_url") ?: return
-        if (url.isBlank()) return
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                Api(store).apply { configure(url, store.get("cert_pin"), store.get("tls_insecure") == "1") }
+                    .markAcknowledged(id)
+            }
+        }
+    }
+
+    /** Fetches pending notifications; returns false when the network failed. */
+    suspend fun syncNow(context: Context): Boolean {
+        val store = SecureStore(context)
+        val url = store.get("server_url") ?: return true
+        if (url.isBlank()) return true
         val api = Api(store).apply {
             configure(url, store.get("cert_pin"), store.get("tls_insecure") == "1")
         }
-        runCatching {
+        val ok = runCatching {
             val pending = api.pendingNotifications()
             for (item in pending) {
                 post(context, item)
                 api.markDelivered(item.id)
             }
+        }.isSuccess
+
+        if (!ok) {
+            scheduleRetry(context, store)
+            return false
         }
+        store.remove(KEY_RETRY)
         runCatching { scheduleNext(context, api.nextAutomation()?.at) }
+        scheduleSweep(context)
+        return true
     }
 
-    /** One exact alarm for the soonest scheduled run (plus a small margin). */
+    /** Bounded exponential backoff: 30 s, 60 s, 2 min, 4 min, then 15 min. */
+    private fun scheduleRetry(context: Context, store: SecureStore) {
+        val attempt = (store.get(KEY_RETRY) ?: "0").toIntOrNull() ?: 0
+        store.put(KEY_RETRY, (attempt + 1).toString())
+        val delaySeconds = min(30.0 * 2.0.pow(attempt.toDouble()), MAX_BACKOFF_S)
+        val manager = context.getSystemService(AlarmManager::class.java) ?: return
+        val at = System.currentTimeMillis() + (delaySeconds * 1000).toLong()
+        runCatching {
+            manager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP, at, pending(context, REQUEST_RETRY))
+        }
+    }
+
+    /** One exact alarm for the soonest scheduled run (plus a margin). */
     fun scheduleNext(context: Context, iso: String?) {
         val manager = context.getSystemService(AlarmManager::class.java) ?: return
-        val pending = alarmIntent(context)
+        val pending = pending(context, REQUEST_PRIMARY)
         if (iso.isNullOrBlank()) {
             manager.cancel(pending)
             return
         }
         val at = runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
             .getOrNull() ?: return
+        // The server scheduler ticks every 30 s, so the row may appear later.
         val trigger = (at + 45_000L).coerceAtLeast(System.currentTimeMillis() + 5_000L)
         val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
         android.util.Log.i("HYDRA_NOTIFY", "schedule at=$trigger exact=$exact")
@@ -144,23 +179,33 @@ object NativeNotifications {
         }
     }
 
-    private fun alarmIntent(context: Context): PendingIntent {
+    /** Self-rearming 15-minute sweep: the only way cross-device reminders arrive. */
+    fun scheduleSweep(context: Context) {
+        val manager = context.getSystemService(AlarmManager::class.java) ?: return
+        val at = System.currentTimeMillis() + SWEEP_INTERVAL_MS
+        runCatching {
+            manager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP, at, pending(context, REQUEST_SWEEP))
+        }
+    }
+
+    private fun pending(context: Context, request: Int): PendingIntent {
         val intent = Intent(context, NotificationAlarmReceiver::class.java)
         return PendingIntent.getBroadcast(
-            context, ALARM_REQUEST, intent,
+            context, request, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }
 
-/** Wakes for one sync when the scheduled time arrives. */
+/** One sync per alarm: primary, sweep or retry. Always re-arms the sweep. */
 class NotificationAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         android.util.Log.i("HYDRA_NOTIFY", "alarm fired")
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                NativeNotifications.syncNow(context)
-                android.util.Log.i("HYDRA_NOTIFY", "alarm sync done")
+                val ok = NativeNotifications.syncNow(context)
+                android.util.Log.i("HYDRA_NOTIFY", if (ok) "alarm sync done" else "alarm sync retrying")
             } catch (e: Throwable) {
                 android.util.Log.w("HYDRA_NOTIFY", "alarm sync failed: ${e.javaClass.simpleName}")
             } finally {
@@ -170,7 +215,7 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
     }
 }
 
-/** Re-arms the alarm after a reboot; the alarm itself does not survive it. */
+/** Re-arms after reboot; alarms themselves do not survive it. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return

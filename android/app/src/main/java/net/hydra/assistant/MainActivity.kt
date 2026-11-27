@@ -47,6 +47,9 @@ class MainActivity : ComponentActivity() {
                 .launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         net.hydra.assistant.notify.NativeNotifications.ensureChannels(this)
+        intent.getLongExtra("hydra_notification", 0L).takeIf { it > 0 }?.let { id ->
+            net.hydra.assistant.notify.NativeNotifications.markAcknowledged(this, id)
+        }
         setContent {
             HydraTheme {
                 // A single source of truth for system insets: status bar, cutout,
@@ -59,7 +62,7 @@ class MainActivity : ComponentActivity() {
                         .background(Obsidian.Bg)
                         .windowInsetsPadding(WindowInsets.safeDrawing)
                 ) {
-                    HydraRoot()
+                    HydraRoot(initialTab = if (intent.getStringExtra("hydra_open") == "automations") Tab.AUTOMATIONS else Tab.HOME)
                 }
             }
         }
@@ -69,8 +72,11 @@ class MainActivity : ComponentActivity() {
 enum class Tab { HOME, CHATS, AUTOMATIONS, SETTINGS }
 
 @Composable
-private fun HydraRoot(vm: AppViewModel = viewModel()) {
-    var tab by remember { mutableStateOf(Tab.HOME) }
+private fun HydraRoot(
+    initialTab: Tab = Tab.HOME,
+    vm: AppViewModel = viewModel(),
+) {
+    var tab by remember { mutableStateOf(initialTab) }
     var chatOpen by remember { mutableStateOf(false) }
     var adminOpen by remember { mutableStateOf(false) }
     var voiceOpen by remember { mutableStateOf(false) }

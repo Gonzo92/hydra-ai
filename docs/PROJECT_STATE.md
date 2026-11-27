@@ -245,6 +245,21 @@ Not implemented yet: image generation, STT, TTS, voice mode, camera capture.
 | Not yet tested | reboot, offline, recent-apps removal, battery |
 
 
+
+## Delivery reliability (Phase 11.1)
+
+| Check | Result |
+| --- | --- |
+| Retry with backoff | 30 s → 15 min cap, persisted counter, cleared on success |
+| Sweep | 15 min, self-rearming; bounds cross-device delivery |
+| Re-arm after execution / boot | yes, all three alarm kinds |
+| Multiple reminders close together | both delivered, 28 s after creation |
+| Cancelled reminder | no run, no notification |
+| Pending queue | 0 |
+| Acknowledgment | tap → `/ack`; delivery and ack are separate |
+| USE_EXACT_ALARM | private build only; distribution needs SCHEDULE_EXACT_ALARM (D18) |
+
+
 ## Known limitations
 
 - **Git object corruption — repaired 2026-11-27.** Two loose objects in `.git`

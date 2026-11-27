@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import net.hydra.assistant.data.AdminDeviceDto
+import net.hydra.assistant.data.AppNotificationDto
 import net.hydra.assistant.data.AdminUserDto
 import net.hydra.assistant.data.Api
 import net.hydra.assistant.data.ApiException
@@ -484,6 +485,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var transcribing by mutableStateOf(false)
         private set
+
+    var notifications by mutableStateOf<List<AppNotificationDto>>(emptyList())
+        private set
+
+    fun loadNotifications() {
+        viewModelScope.launch {
+            runCatching { notifications = api.notificationHistory() }
+        }
+    }
+
+    fun acknowledgeNotification(id: Long) {
+        viewModelScope.launch {
+            runCatching { api.markAcknowledged(id) }
+            notifications = notifications.map {
+                if (it.id == id) it.copy(acknowledgedAt = "now", readAt = it.readAt ?: "now") else it
+            }
+        }
+    }
 
     fun clearAttachments() {
         pendingAttachments = emptyList()

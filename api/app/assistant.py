@@ -1161,7 +1161,7 @@ def _reminder_reply(owner: str, text: str) -> dict | None:
             "AND status IN ('active','proposed')", (owner,))
         match = None
         if needle:
-            stems = [word[:5] for word in needle.split() if len(word) >= 4]
+            stems = [word[:max(3, len(word) - 2)] for word in needle.split() if len(word) >= 4]
 
             def _hit(name: str) -> bool:
                 haystack = _normalise_words(name)
@@ -2356,11 +2356,13 @@ async def push_unsubscribe(request: Request, payload: dict = Body(default={})):
 async def notifications(request: Request, limit: int = 50):
     owner = _uid(request)
     rows = db.fetch_all(
-        "SELECT id, kind, title, body, url, created_at, read_at, delivered FROM notifications "
+        "SELECT id, kind, title, body, url, ref, created_at, read_at, delivered_at, "
+        "acknowledged_at FROM notifications "
         "WHERE owner_id = %s ORDER BY created_at DESC LIMIT %s", (owner, max(1, min(limit, 200))))
     for r in rows:
         r["created_at"] = r["created_at"].isoformat()
-        r["read_at"] = r["read_at"].isoformat() if r["read_at"] else None
+        for field in ("read_at", "delivered_at", "acknowledged_at"):
+            r[field] = r[field].isoformat() if r[field] else None
     unread = db.fetch_one("SELECT count(*) AS n FROM notifications WHERE owner_id = %s AND read_at IS NULL",
                           (owner,))
     return {"notifications": rows, "unread": int(unread["n"]) if unread else 0}

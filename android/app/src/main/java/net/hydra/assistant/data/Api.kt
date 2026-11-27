@@ -134,6 +134,13 @@ class Api(private val store: SecureStore) {
         sendJson("POST", "/assistant/api/notifications/$id/delivered", buildJsonObject { })
     }
 
+    suspend fun markAcknowledged(id: Long) {
+        sendJson("POST", "/assistant/api/notifications/$id/ack", buildJsonObject { })
+    }
+
+    suspend fun notificationHistory(limit: Int = 30): List<AppNotificationDto> =
+        getJson<NotificationHistoryDto>("/assistant/api/notifications?limit=$limit").notifications
+
     suspend fun nextAutomation(): NextAutomation? =
         getJson<NextAutomationDto>("/assistant/api/automations/next").next
 
