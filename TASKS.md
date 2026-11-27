@@ -27,9 +27,12 @@
 - [x] 29 unit/security tests passing (`api/tests`, pytest in `hydra-api:local`)
 - [x] Durable project memory: `docs/PROJECT_CONTEXT.md`, `DECISIONS.md`,
       `PROJECT_STATE.md`, `ROADMAP.md`, `HANDOVER.md`
-- [ ] Phase 8.1 native Android client (`android/`): pairing, streaming chat,
+- [x] Phase 8.1 native Android client (`android/`): pairing, streaming chat,
       history, model selection, settings, Railway card
-- [ ] Build and record an installable APK artifact
+- [x] Debug APK built: `android/app/build/outputs/apk/debug/app-debug.apk` (17.3 MB)
+- [x] Client API flow replayed against the live Pi (pairing, bootstrap, SSE,
+      revocation) and cleaned up
+- [ ] Install the APK on a physical device and record what was verified
 
 ## Next
 

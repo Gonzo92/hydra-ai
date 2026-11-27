@@ -1,5 +1,40 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 8.1: native Android client
+
+- Added `android/`: Kotlin 2.0.21 + Jetpack Compose (Material 3) client in the
+  Obsidian visual language. Package `net.hydra.assistant`, minSdk 26, target 35.
+- Screens: Connect (server + TLS + pairing), Home (status, Railway card, recent
+  conversations), Conversations (search, delete), Chat (SSE streaming, model
+  selector, stop), Settings (memory toggle, devices, pairing code, TLS).
+- Device credential cookie persisted in an AES/GCM blob keyed by the Android
+  Keystore; nothing sensitive in plain SharedPreferences.
+- TLS options: system trust (tailnet), SHA-256 leaf pinning for the LAN
+  self-signed certificate, or explicit no-verification mode for LAN only.
+- Built `app-debug.apk` (17.3 MB) with Gradle 8.11.1 / JDK 17 / SDK 35.
+- Verified the exact client flow against production: pairing code issue,
+  device onboarding, `bootstrap` (6 aliases, 12 models), `devices`
+  (`current_via: device`), conversation create, SSE `done` frame
+  (`provider=groq`, `model=openai/gpt-oss-120b`, 350 tokens), device revocation.
+  Test conversation and device removed afterwards.
+- Not verified: install/runtime on a physical device — none was attached and no
+  AVD exists on the build machine. Recorded as an open item, not a PASS.
+
+## 2026-11-27 — Phase 8.0: onboarding security
+
+- Onboarding origin is now classified by nginx from `$realip_remote_addr` and
+  forwarded as `X-Hydra-Origin`; `proxy_set_header` overwrites any inbound value.
+  Code-less onboarding stays LAN-only; the tailnet always needs a pairing code.
+- API trusts `X-Hydra-Origin` / `X-Real-IP` only with a matching proxy token.
+- Pairing codes are redeemed with a single `UPDATE ... RETURNING` (no double use).
+- Onboarding/pairing rate limits are enforced; they were previously dead code.
+- `HYDRA_PROXY_TOKEN` moved from the committed nginx config into `.env` + envsubst
+  template and rotated.
+- `api` builds use `network: host` (daemon resolver is unreliable on this host).
+- 9 new security tests; 29 tests total pass in `hydra-api:local`.
+- Live evidence: LAN → allowed, tailnet → refused, including forged
+  `X-Forwarded-For` / `X-Real-IP` / `X-Hydra-Origin`.
+
 ## 2026-11-25 — Final deployment checkpoint (Tailscale, power)
 
 - Installed Tailscale 1.104.7 on the Pi from the official **static** ARM64

@@ -34,8 +34,10 @@ Kotlin + Jetpack Compose client against the existing backend.
 - Loading, empty, error and reconnection states.
 - Obsidian visual language in Material 3.
 
-Exit criteria: an installable debug APK built from the repository, a documented
-build command, and honest notes on what was and was not tested on a device.
+Status: **implemented and built** (`android/`, debug APK produced). The API flow
+the client uses was replayed against production successfully. Remaining exit
+criterion: install and exercise the APK on physical hardware, then record what
+was actually observed.
 
 ## Next after 8.1
 

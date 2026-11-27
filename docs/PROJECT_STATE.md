@@ -59,6 +59,16 @@ Live onboarding evidence (2026-11-27, after `8416a1d`):
 | Tailnet code-less `POST /onboarding` | `403 onboarding_requires_code` |
 | Tailnet `POST /onboarding` with wrong code | `400 invalid_or_expired_code` |
 
+## Android client (Phase 8.1)
+
+| Check | Result |
+| --- | --- |
+| Source tree | `android/` (Kotlin 2.0.21, Compose BOM 2024.10.01, AGP 8.7.3) |
+| Debug build | **BUILD SUCCESSFUL** with Gradle 8.11.1 + JDK 17 + SDK 35 |
+| Artifact | `android/app/build/outputs/apk/debug/app-debug.apk` (17.3 MB) |
+| API flow replay against the Pi | pairing code → onboarding → bootstrap (6 aliases, 12 models) → conversation → SSE `done` (`groq`, `openai/gpt-oss-120b`, 350 tokens) → device revoked |
+| Install on hardware | **NOT VERIFIED** — no device attached, no AVD/system image installed |
+
 ## Known limitations
 
 - PKP PLK railway API key is `PENDING_ACTIVATION` (provider side, HTTP 401).
