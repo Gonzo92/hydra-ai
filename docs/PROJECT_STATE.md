@@ -86,6 +86,35 @@ Live onboarding evidence (2026-11-27, after `31eba7b`):
 | Brute force | `429` after 10 attempts within 15 min |
 | Cleanup | test profiles/devices/invites removed; users back to the pre-test set |
 
+
+## Railway (live, 2026-11-27)
+
+| Check | Result |
+| --- | --- |
+| Credential | existing encrypted key, now active (no PENDING_ACTIVATION) |
+| Source | `live` — `/api/v1/schedules` + `/api/v1/operations` |
+| Example | `10972 17:30→17:31 (+1 min), peron 2` · `93738 19:30→19:42 (+12 min), peron 2` |
+| Quota headers | `x-ratelimit-hourly-remaining 77/100`, `x-ratelimit-daily-remaining 977/1000` |
+| Briefing | enabled for the admin at 06:30, weekdays |
+
+## Automations
+
+| Check | Result |
+| --- | --- |
+| Unit tests | 66 passed (59 + drafts/specs) |
+| Live E2E `scripts/test-automations-live.sh` | **13 / 13 passed** |
+| Manual run | real summary: `Do pracy: 12:00, peron 2 (za 5 min); 12:30, peron 2 (za 35 min)` |
+| Scheduler | due automation executed within one tick, `next_run_at` advanced |
+| Chat | model proposed an automation; approval flipped it to `active` |
+| Safety | `skill: "shell"` rejected with 400 |
+
+## Android client
+
+| Check | Result |
+| --- | --- |
+| Version | `0.1.3`, versionCode 4, `net.hydra.assistant`, Android Debug key |
+| Install on hardware | **NOT VERIFIED** — awaiting operator confirmation |
+
 ## Known limitations
 
 - **Git object corruption — repaired 2026-11-27.** Two loose objects in `.git`

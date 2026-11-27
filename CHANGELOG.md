@@ -1,5 +1,70 @@
 # CHANGELOG
 
+## 2026-11-27 — Phase 9: personal automation engine
+
+**P0 — Railway went live**
+
+The PKP PLK key was activated by the provider. Live validation found that the
+old parser had been written against assumptions, not the real payload:
+
+- `/schedules` (not `/operations`) is the source of planned departures with
+  train number, carrier, category, platform and track;
+- `/operations` adds real-time delays/cancellations, keyed by `orderId` **and**
+  `operatingDate` (an `orderId` repeats daily, which had produced two-day-old
+  "departures");
+- the `since` parameter is a `dataVersion` UUID, not a timestamp;
+- station search matches full names only ("Ursus" returns nothing,
+  "Warszawa Ursus" returns three stations).
+
+Rewrote `departures()` around two calls per refresh (schedules + operations),
+cached station ids for a week, and verified: `10972 17:30→17:31, +1 min, peron 2`,
+`93738 19:30→19:42, +12 min, peron 2`, quota headers `77/100 h`, `977/1000 d`.
+Morning briefing restored for the admin at 06:30 on weekdays.
+
+**P1 — administration from the phone**
+
+- The app unlocks the admin API with the administrator **password**; device
+  credentials still cannot call admin endpoints (`require_admin` unchanged).
+- Admin screen: registration switch, invitation create/copy/share/revoke, user
+  enable/disable, every device of every profile with revoke.
+- New `GET /assistant/api/admin/devices` and `DELETE /admin/devices/{id}`.
+
+**P2 — conversational automations**
+
+- New `automations` + `automation_runs` tables; spec = name, objective, trigger,
+  timezone, skill, actions, conditions, notification, budget, retry.
+- Closed skill registry: `railway_departures`, `reminder`, `web_watch`,
+  `news_digest`, `ai_news`. No shell, no generated code, no n8n dependency.
+- `propose_automation` stores a proposal that does nothing until approved;
+  approve/reject/edit through the conversation or the Automations screen.
+- Deterministic fallback: if the model ignores the tool, the request is parsed
+  locally into a valid proposal (`draft_from_text`), so the feature never
+  silently degrades into prose.
+- Scheduler runs due automations every 30 s, writes an audit row per run,
+  notifies in-app, respects a daily run budget and reschedules.
+- Android: Automations tab (run, pause/resume, history, delete) and approval
+  cards in chat. Web: Automations view with the same actions.
+
+**P3 — public readiness**
+
+`docs/PUBLIC_ARCHITECTURE.md`: what never ships, the configuration surface for
+another operator, onboarding modes, extension points and the release checklist.
+Nothing was published.
+
+**Incident**
+
+`tailnet-intruder-99a8ca` investigated: created 2026-11-25 20:58 UTC over the LAN,
+before Tailscale existed on the host, empty, never paired. Evidence kept in
+`docs/INCIDENT-2026-11-25-tailnet-probe.md`; profile removed afterwards.
+
+**Validation**
+
+- 66 unit tests (was 59): automations, drafts, specs.
+- Live automations E2E 13/13: create, invalid skill rejected, manual run with a
+  real departure summary, run history, notification, pause/resume, scheduler
+  tick, reschedule, chat proposal, approve.
+- Enrollment regression 22/22 still green.
+
 ## 2026-11-27 — Phase 8.2: mobile-first onboarding
 
 A phone alone can now set up HYDRA — no laptop, no browser, no pre-existing

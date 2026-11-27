@@ -183,6 +183,20 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit) {
                         )
                     }
                 }
+                if (vm.proposals.isNotEmpty()) {
+                    item(key = "proposals") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            vm.proposals.forEach { proposal ->
+                                ProposalCard(
+                                    name = proposal.name,
+                                    trigger = proposal.trigger,
+                                    onApprove = { vm.approveProposal(proposal.id) },
+                                    onReject = { vm.rejectProposal(proposal.id) },
+                                )
+                            }
+                        }
+                    }
+                }
                 if (vm.taskCards.isNotEmpty()) {
                     item(key = "tasks") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -421,3 +435,53 @@ private fun routeLabel(provider: String?, model: String?): String =
 
 private fun routeLine(selected: String, actual: String?): String =
     if (actual.isNullOrBlank()) "$selected → ustalanie modelu…" else "$selected → $actual"
+
+@Composable
+private fun ProposalCard(name: String, trigger: String?, onApprove: () -> Unit, onReject: () -> Unit) {
+    ObsidianPanel(padding = PaddingValues(14.dp)) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(Obsidian.Muted, size = 6.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Propozycja automatyzacji",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Obsidian.Dim,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(name, style = MaterialTheme.typography.titleMedium, color = Obsidian.Text)
+            Text(
+                trigger ?: "",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Obsidian.Muted,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Nie uruchomi się, dopóki nie zatwierdzisz.",
+                style = MaterialTheme.typography.labelSmall,
+                color = Obsidian.Dim,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onReject() }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Odrzuć", style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted) }
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onApprove() }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Zatwierdź", style = MaterialTheme.typography.bodyMedium, color = Obsidian.Text) }
+            }
+        }
+    }
+}

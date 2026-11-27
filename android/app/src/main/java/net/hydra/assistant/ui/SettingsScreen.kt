@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 import net.hydra.assistant.vm.AppViewModel
 
 @Composable
-fun SettingsScreen(vm: AppViewModel) {
+fun SettingsScreen(vm: AppViewModel, onOpenAdmin: () -> Unit = {}) {
     var server by remember { mutableStateOf(vm.serverUrl) }
     var pin by remember { mutableStateOf(vm.pin) }
     var insecure by remember { mutableStateOf(vm.insecure) }
@@ -67,6 +67,26 @@ fun SettingsScreen(vm: AppViewModel) {
                     "${vm.bootstrap?.requestsToday ?: 0}" +
                         (vm.bootstrap?.dailyRequestCap?.let { " / $it" } ?: "")
                 )
+            }
+        }
+
+        if (vm.isAdmin) {
+            Spacer(Modifier.height(18.dp))
+            SectionLabel("Administracja")
+            ObsidianPanel {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAdmin() }
+                        .padding(vertical = 4.dp)
+                ) {
+                    Text("Panel administratora", style = MaterialTheme.typography.bodyLarge, color = Obsidian.Text)
+                    Text(
+                        "Użytkownicy, kody zaproszeń, urządzenia, rejestracja.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Obsidian.Muted,
+                    )
+                }
             }
         }
 

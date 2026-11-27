@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
@@ -56,7 +57,8 @@ fun HydraBottomBar(tab: Tab, onSelect: (Tab) -> Unit, onNewChat: () -> Unit) {
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = "Nowa rozmowa", tint = Obsidian.Bg)
             }
-            BarItem("Ustawienia", Icons.Outlined.Settings, tab == Tab.SETTINGS) { onSelect(Tab.SETTINGS) }
+            BarItem("Auto", Icons.Outlined.Bolt, tab == Tab.AUTOMATIONS) { onSelect(Tab.AUTOMATIONS) }
+            BarItem("Ustaw.", Icons.Outlined.Settings, tab == Tab.SETTINGS) { onSelect(Tab.SETTINGS) }
         }
     }
 }
@@ -67,10 +69,10 @@ private fun BarItem(label: String, icon: ImageVector, active: Boolean, onClick: 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
-            .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
         Icon(
             icon,

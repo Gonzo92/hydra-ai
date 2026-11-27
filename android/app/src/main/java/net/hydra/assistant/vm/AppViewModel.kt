@@ -11,13 +11,20 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import net.hydra.assistant.data.AdminDeviceDto
+import net.hydra.assistant.data.AdminUserDto
 import net.hydra.assistant.data.Api
 import net.hydra.assistant.data.ApiException
+import net.hydra.assistant.data.AutomationDto
+import net.hydra.assistant.data.AutomationProposalDto
+import net.hydra.assistant.data.AutomationRunDto
 import net.hydra.assistant.data.BootstrapDto
 import net.hydra.assistant.data.BriefingDto
 import net.hydra.assistant.data.ConversationDetailDto
 import net.hydra.assistant.data.ConversationDto
 import net.hydra.assistant.data.DevicesDto
+import net.hydra.assistant.data.EnrollmentDto
+import net.hydra.assistant.data.InviteDto
 import net.hydra.assistant.data.MessageDto
 import net.hydra.assistant.data.OnboardingStatusDto
 import net.hydra.assistant.data.RailwayDto
@@ -75,6 +82,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var identityClaim by mutableStateOf(false)
         private set
     var taskCards by mutableStateOf<List<TaskCardDto>>(emptyList())
+        private set
+    var proposals by mutableStateOf<List<AutomationProposalDto>>(emptyList())
+        private set
+
+    var automations by mutableStateOf<List<AutomationDto>>(emptyList())
+        private set
+    var automationRuns by mutableStateOf<Map<String, List<AutomationRunDto>>>(emptyMap())
+        private set
+
+    var adminUnlocked by mutableStateOf(false)
+        private set
+    var adminBusy by mutableStateOf(false)
+        private set
+    var enrollment by mutableStateOf<EnrollmentDto?>(null)
+        private set
+    var adminUsersList by mutableStateOf<List<AdminUserDto>>(emptyList())
+        private set
+    var adminDevicesList by mutableStateOf<List<AdminDeviceDto>>(emptyList())
         private set
 
     var railway by mutableStateOf<RailwayDto?>(null)
@@ -191,6 +216,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     loadBootstrap()
                     loadConversations()
                     loadRailway()
+                    loadAutomations()
                 } else {
                     phase = Phase.NEEDS_ONBOARDING
                 }
@@ -290,6 +316,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         lastProvider = null
         identityClaim = false
         taskCards = emptyList()
+        proposals = emptyList()
         viewModelScope.launch {
             try {
                 val detail = api.conversation(id)
@@ -332,6 +359,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 .ifBlank { null }
                             identityClaim = event.identityClaim
                             taskCards = event.tasks
+                            if (event.automations.isNotEmpty()) {
+                                proposals = event.automations
+                                loadAutomations()
+                            }
                             // The server's final text is authoritative: it has
                             // tool JSON stripped and task ids replaced.
                             val finalText = event.content ?: draftAssistant
@@ -469,6 +500,173 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearMessage() {
         message = null
+    }
+
+    // ------------------------------------------------------------------ automations
+
+    fun loadAutomations() {
+        viewModelScope.launch {
+            try {
+                automations = api.automations()
+            } catch (_: Exception) {
+                // The Automations screen simply shows an empty state on failure.
+            }
+        }
+    }
+
+    fun automationAction(id: String, action: String) {
+        viewModelScope.launch {
+            adminBusy = true
+            try {
+                api.automationAction(id, action)
+                automations = api.automations()
+                if (action == "run") loadRuns(id)
+            } catch (e: Exception) {
+                message = describe(e)
+            } finally {
+                adminBusy = false
+            }
+        }
+    }
+
+    fun approveProposal(id: String) {
+        automationAction(id, "approve")
+        proposals = proposals.filterNot { it.id == id }
+    }
+
+    fun rejectProposal(id: String) {
+        automationAction(id, "reject")
+        proposals = proposals.filterNot { it.id == id }
+    }
+
+    fun deleteAutomation(id: String) {
+        viewModelScope.launch {
+            try {
+                api.deleteAutomation(id)
+                automations = automations.filterNot { it.id == id }
+            } catch (e: Exception) {
+                message = describe(e)
+            }
+        }
+    }
+
+    fun loadRuns(id: String) {
+        viewModelScope.launch {
+            try {
+                automationRuns = automationRuns + (id to api.automationRuns(id))
+            } catch (e: Exception) {
+                message = describe(e)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ administration
+
+    val isAdmin: Boolean
+        get() = bootstrap?.user?.role == "admin"
+
+    fun adminUnlock(password: String) {
+        if (password.isBlank()) {
+            message = "Podaj hasło administratora."
+            return
+        }
+        viewModelScope.launch {
+            adminBusy = true
+            message = null
+            try {
+                adminUnlocked = api.adminLogin(password)
+                if (adminUnlocked) loadAdmin() else message = "Nieprawidłowe hasło administratora."
+            } catch (e: Exception) {
+                message = describe(e)
+            } finally {
+                adminBusy = false
+            }
+        }
+    }
+
+    fun adminLock() {
+        viewModelScope.launch {
+            runCatching { api.adminLogout() }
+            adminUnlocked = false
+            enrollment = null
+            adminUsersList = emptyList()
+            adminDevicesList = emptyList()
+        }
+    }
+
+    fun loadAdmin() {
+        viewModelScope.launch {
+            try {
+                adminUnlocked = api.adminSession()
+                if (!adminUnlocked) return@launch
+                enrollment = api.enrollment()
+                adminUsersList = api.adminUsers()
+                adminDevicesList = api.adminDevices()
+            } catch (e: ApiException) {
+                if (e.status == 401) adminUnlocked = false else message = describe(e)
+            } catch (e: Exception) {
+                message = describe(e)
+            }
+        }
+    }
+
+    fun setRegistration(open: Boolean) {
+        viewModelScope.launch {
+            try {
+                api.setRegistration(open)
+                enrollment = api.enrollment()
+            } catch (e: Exception) {
+                message = describe(e)
+            }
+        }
+    }
+
+    fun createInvite(ttlHours: Int, label: String, onCode: (String) -> Unit) {
+        viewModelScope.launch {
+            adminBusy = true
+            try {
+                val invite: InviteDto = api.createInvite(ttlHours, label)
+                enrollment = api.enrollment()
+                onCode(invite.code)
+            } catch (e: Exception) {
+                message = describe(e)
+            } finally {
+                adminBusy = false
+            }
+        }
+    }
+
+    fun revokeInvite(code: String) {
+        viewModelScope.launch {
+            try {
+                api.revokeInvite(code)
+                enrollment = api.enrollment()
+            } catch (e: Exception) {
+                message = describe(e)
+            }
+        }
+    }
+
+    fun setUserEnabled(id: String, enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                api.patchUser(id, enabled)
+                adminUsersList = api.adminUsers()
+            } catch (e: Exception) {
+                message = describe(e)
+            }
+        }
+    }
+
+    fun revokeAnyDevice(id: String) {
+        viewModelScope.launch {
+            try {
+                api.adminRevokeDevice(id)
+                adminDevicesList = api.adminDevices()
+            } catch (e: Exception) {
+                message = describe(e)
+            }
+        }
     }
 
     private fun describe(e: Exception): String = when (e) {

@@ -95,6 +95,7 @@ function setView(view) {
   $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === view));
   if (view === "history") loadHistory();
   if (view === "tasks") loadTasks();
+  if (view === "automations") loadAutomations();
   if (view === "limits") loadLimits();
   if (view === "memory") loadMemory();
   if (view === "settings") loadSettings();
@@ -413,6 +414,53 @@ async function conversationMenu(id) {
     });
   });
 }
+
+/* ---------- automations ---------- */
+async function loadAutomations() {
+  const box = $("#automation-list");
+  if (!box) return;
+  try {
+    const data = await api("/assistant/api/automations");
+    const items = data.automations || [];
+    if (!items.length) {
+      box.innerHTML = '<div class="empty">Brak automatyzacji. Poproś asystenta w czacie.</div>';
+      return;
+    }
+    box.innerHTML = items.map((a) => `
+      <div class="row-item">
+        <div class="row-main">
+          <div class="row-title">${esc(a.name)}</div>
+          <div class="row-sub">${esc(a.trigger_text || "")}${a.next_run_at ? " · następne " + new Date(a.next_run_at).toLocaleString("pl-PL", { hour12: false }) : ""}</div>
+          <div class="row-sub">${a.last_status ? "ostatnio: " + esc(a.last_status) : "brak uruchomień"}${a.status === "proposed" ? " · czeka na zatwierdzenie" : ""}</div>
+          <div class="actions" style="gap:8px;margin-top:8px">
+            <button class="pill" data-auto="run" data-id="${a.id}">Uruchom</button>
+            <button class="pill" data-auto="${a.status === "active" ? "pause" : "resume"}" data-id="${a.id}">${a.status === "active" ? "Pauza" : "Wznów"}</button>
+            <button class="pill" data-auto="delete" data-id="${a.id}" style="color:var(--bad)">Usuń</button>
+          </div>
+        </div>
+        <span class="tag ${a.status === "active" ? "ok" : a.status === "proposed" ? "warn" : "bad"}">${esc(a.status)}</span>
+      </div>`).join("");
+  } catch (err) {
+    box.innerHTML = `<div class="empty">${esc(err.message || "Błąd")}</div>`;
+  }
+}
+
+document.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-auto]");
+  if (!btn) return;
+  const id = btn.dataset.id;
+  const action = btn.dataset.auto;
+  try {
+    if (action === "delete") {
+      await api(`/assistant/api/automations/${id}`, { method: "DELETE" });
+    } else {
+      await api(`/assistant/api/automations/${id}/${action}`, { method: "POST" });
+    }
+    loadAutomations();
+  } catch (err) {
+    sheet(`<h3>Nie udało się</h3><div class="row-sub">${esc(err.message || "Błąd")}</div>`);
+  }
+});
 
 /* ---------- tasks ---------- */
 async function loadTasks() {

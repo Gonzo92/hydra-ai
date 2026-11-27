@@ -119,6 +119,9 @@
       <button class="tab" data-view="memory" title="Pamięć" aria-label="Pamięć">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M12 4c3 0 5 2 5 5v6c0 3-2 5-5 5s-5-2-5-5V9c0-3 2-5 5-5z"/><path d="M12 8v8"/></svg>
       </button>
+      <button class="tab" data-view="automations" title="Automatyzacje" aria-label="Automatyzacje">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>
+      </button>
       <button class="tab" data-view="settings" title="Ustawienia" aria-label="Ustawienia">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4m0-12.8-1.4 1.4m-10 10L5.6 18.4"/></svg>
       </button>
@@ -223,6 +226,20 @@
       </section>
 
       <!-- LIMITS -->
+      <section class="view" id="view-automations">
+        <div class="topbar">
+          <div class="brand"><span class="brand-name">AUTOMATYZACJE</span></div>
+        </div>
+        <div class="scroll">
+          <div class="center">
+            <div class="row-sub" style="margin-bottom:12px">
+              Powstają w rozmowie — opisz, co ma się dziać cyklicznie, i zatwierdź propozycję.
+            </div>
+            <div id="automation-list"></div>
+          </div>
+        </div>
+      </section>
+
       <section class="view" id="view-limits">
         <div class="topbar"><div class="brand"><span class="brand-name">LIMITY</span></div></div>
         <div class="scroll">

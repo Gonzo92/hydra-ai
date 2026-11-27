@@ -153,6 +153,94 @@ data class BriefingDto(val routes: List<BriefingRouteDto> = emptyList())
 @Serializable
 data class PreferencesDto(val preferences: JsonObject = JsonObject(emptyMap()))
 
+// ------------------------------------------------------------------ automation
+
+@Serializable
+data class AutomationDto(
+    val id: String = "",
+    val name: String = "",
+    val objective: String? = null,
+    val status: String = "active",
+    val enabled: Boolean = false,
+    val skill: String? = null,
+    @SerialName("trigger_text") val triggerText: String = "",
+    @SerialName("next_run_at") val nextRunAt: String? = null,
+    @SerialName("last_run_at") val lastRunAt: String? = null,
+    @SerialName("last_status") val lastStatus: String? = null,
+)
+
+@Serializable
+data class AutomationsDto(val automations: List<AutomationDto> = emptyList())
+
+@Serializable
+data class AutomationRunDto(
+    val id: Long = 0,
+    val status: String = "",
+    val summary: String? = null,
+    @SerialName("started_at") val startedAt: String? = null,
+    @SerialName("finished_at") val finishedAt: String? = null,
+)
+
+@Serializable
+data class AutomationRunsDto(val runs: List<AutomationRunDto> = emptyList())
+
+/** A proposal the assistant made in chat; it does nothing until approved. */
+@Serializable
+data class AutomationProposalDto(
+    val id: String = "",
+    val name: String = "",
+    val trigger: String? = null,
+    val skill: String? = null,
+    val status: String = "proposed",
+)
+
+// ------------------------------------------------------------------ admin
+
+@Serializable
+data class AdminUserDto(
+    val id: String = "",
+    val username: String = "",
+    @SerialName("display_name") val displayName: String? = null,
+    val role: String = "user",
+    val enabled: Boolean = true,
+    val conversations: Int = 0,
+    val memories: Int = 0,
+    val tasks: Int = 0,
+)
+
+@Serializable
+data class AdminUsersDto(val users: List<AdminUserDto> = emptyList())
+
+@Serializable
+data class AdminDeviceDto(
+    val id: String = "",
+    val label: String? = null,
+    @SerialName("last_seen") val lastSeen: String? = null,
+    val revoked: Boolean = false,
+    val username: String = "",
+    @SerialName("display_name") val displayName: String? = null,
+    val role: String = "user",
+)
+
+@Serializable
+data class AdminDevicesDto(val devices: List<AdminDeviceDto> = emptyList())
+
+@Serializable
+data class InviteDto(
+    val code: String = "",
+    val label: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+    @SerialName("used_at") val usedAt: String? = null,
+    val expired: Boolean = false,
+)
+
+@Serializable
+data class EnrollmentDto(
+    @SerialName("registration_open") val registrationOpen: Boolean = true,
+    @SerialName("lan_enrollment_enabled") val lanEnabled: Boolean = true,
+    val invites: List<InviteDto> = emptyList(),
+)
+
 /** A created background task, rendered as a card instead of a raw UUID. */
 @Serializable
 data class TaskCardDto(
@@ -172,6 +260,7 @@ sealed interface SseEvent {
         val messageId: Long?,
         val content: String?,
         val tasks: List<TaskCardDto>,
+        val automations: List<AutomationProposalDto>,
         val identityClaim: Boolean,
     ) : SseEvent
 

@@ -79,6 +79,20 @@ the working tree is updated under a running stack.
    a client-supplied value.
 4. `/v1/*`, `/dashboard/` and `/health` must stay 404 over the tailnet.
 
+## Automations (Phase 9)
+
+| Step | Command / endpoint |
+| --- | --- |
+| Create through chat | “Codziennie o 6:30 sprawdzaj pociągi i powiadom mnie” → proposal card |
+| Approve / reject | `POST /assistant/api/automations/{id}/approve` · `/reject` |
+| Run now | `POST /assistant/api/automations/{id}/run` |
+| Pause / resume | `POST …/pause` · `/resume` |
+| History | `GET …/{id}/runs` |
+| Scheduler | in-process loop, 30 s tick, skips over the daily budget |
+
+Skills are a closed registry in `automations.SKILLS`. Adding one means a callable,
+typed arguments and a test — never a shell command.
+
 ## Enrolling a new phone (Phase 8.2)
 
 | Situation | What to do |
@@ -97,11 +111,10 @@ administrator.
 
 0. **Repository** — the 2026-11-27 object corruption is repaired; `git fsck` is
    clean and `git clone` works. Old→new SHAs: `docs/HISTORY.md`.
-1. **Phase 8.2 onboarding** — implemented and API-tested, APK 0.1.2 built.
-   Waiting for the operator to confirm the wizard (and ideally 0.1.1) on the
-   physical device.
-2. Railway go-live when PKP PLK activates the key; verify the real JSON before
-   mapping fields.
+1. **Operator confirmation** — APK 0.1.3 (onboarding wizard, admin panel,
+   automations) has not been run on hardware yet.
+2. Railway is live — re-read `skills.departures()` before touching the parser;
+   the field names come from the real API, not from assumptions.
 3. n8n owner account, then deliberate activation of the imported workflows.
 4. Cloudflare token reissue (needs usage read + workers AI) before any attempt to
    route Cloudflare inference.

@@ -21,6 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import net.hydra.assistant.ui.ChatListScreen
+import net.hydra.assistant.ui.AdminScreen
+import net.hydra.assistant.ui.AutomationsScreen
 import net.hydra.assistant.ui.ChatScreen
 import net.hydra.assistant.ui.ConnectScreen
 import net.hydra.assistant.ui.HomeScreen
@@ -55,15 +57,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Tab { HOME, CHATS, SETTINGS }
+enum class Tab { HOME, CHATS, AUTOMATIONS, SETTINGS }
 
 @Composable
 private fun HydraRoot(vm: AppViewModel = viewModel()) {
     var tab by remember { mutableStateOf(Tab.HOME) }
     var chatOpen by remember { mutableStateOf(false) }
+    var adminOpen by remember { mutableStateOf(false) }
 
     // Native back gesture / system back: leave the chat first, then return to
     // Home, and only then let Android close the activity.
+    BackHandler(enabled = adminOpen) { adminOpen = false }
     BackHandler(enabled = chatOpen) { chatOpen = false }
     BackHandler(enabled = !chatOpen && tab != Tab.HOME) { tab = Tab.HOME }
 
@@ -73,7 +77,9 @@ private fun HydraRoot(vm: AppViewModel = viewModel()) {
         Phase.ERROR -> if (vm.hasSession) SettingsScreen(vm) else ConnectScreen(vm)
         Phase.NEEDS_ONBOARDING -> ConnectScreen(vm)
         Phase.READY -> {
-            if (chatOpen && vm.currentId != null) {
+            if (adminOpen) {
+                AdminScreen(vm = vm, onBack = { adminOpen = false })
+            } else if (chatOpen && vm.currentId != null) {
                 ChatScreen(vm = vm, onBack = { chatOpen = false })
             } else {
                 Scaffold(
@@ -111,7 +117,8 @@ private fun HydraRoot(vm: AppViewModel = viewModel()) {
                                     chatOpen = true
                                 },
                             )
-                            Tab.SETTINGS -> SettingsScreen(vm)
+                            Tab.AUTOMATIONS -> AutomationsScreen(vm)
+                            Tab.SETTINGS -> SettingsScreen(vm, onOpenAdmin = { adminOpen = true })
                         }
                     }
                 }

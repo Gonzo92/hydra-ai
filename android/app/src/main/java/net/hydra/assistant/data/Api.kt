@@ -132,6 +132,94 @@ class Api(private val store: SecureStore) {
         sendJson("POST", "/assistant/api/tasks/$id/$action", buildJsonObject { })
     }
 
+    // -------------------------------------------------------------- automations
+
+    suspend fun automations(): List<AutomationDto> =
+        getJson<AutomationsDto>("/assistant/api/automations").automations
+
+    suspend fun automationRuns(id: String): List<AutomationRunDto> =
+        getJson<AutomationRunsDto>("/assistant/api/automations/$id/runs").runs
+
+    suspend fun automationAction(id: String, action: String) {
+        sendJson("POST", "/assistant/api/automations/$id/$action", buildJsonObject { })
+    }
+
+    suspend fun deleteAutomation(id: String) {
+        send(Request.Builder().url(url("/assistant/api/automations/$id")).delete().build())
+    }
+
+    // -------------------------------------------------------------- administration
+    // The admin API always needs the password session, never a device credential.
+
+    suspend fun adminLogin(password: String): Boolean {
+        val body = buildJsonObject { put("password", password) }
+        val request = Request.Builder()
+            .url(url("/admin/api/login"))
+            .post(body.toString().toRequestBody(JSON_MEDIA))
+            .build()
+        return withContext(Dispatchers.IO) {
+            client.newCall(request).execute().use { response -> response.isSuccessful }
+        }
+    }
+
+    suspend fun adminSession(): Boolean = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url("/admin/api/session")).get().build()
+        client.newCall(request).execute().use { it.isSuccessful }
+    }
+
+    suspend fun adminLogout() {
+        sendJson("POST", "/admin/api/logout", buildJsonObject { })
+    }
+
+    suspend fun enrollment(): EnrollmentDto = getJson("/assistant/api/admin/enrollment")
+
+    suspend fun setRegistration(open: Boolean) {
+        sendJson("PUT", "/assistant/api/admin/enrollment", buildJsonObject { put("registration_open", open) })
+    }
+
+    suspend fun createInvite(ttlHours: Int, label: String): InviteDto {
+        val body = buildJsonObject {
+            put("ttl_hours", ttlHours)
+            if (label.isNotBlank()) put("label", label)
+        }
+        val response = sendForBody("POST", "/assistant/api/admin/enrollment/invites", body)
+        return json.decodeFromString<InviteDto>(response)
+    }
+
+    suspend fun revokeInvite(code: String) {
+        send(Request.Builder()
+            .url(url("/assistant/api/admin/enrollment/invites/$code"))
+            .delete().build())
+    }
+
+    suspend fun adminUsers(): List<AdminUserDto> =
+        getJson<AdminUsersDto>("/assistant/api/users").users
+
+    suspend fun patchUser(id: String, enabled: Boolean) {
+        sendJson("PATCH", "/assistant/api/users/$id", buildJsonObject { put("enabled", enabled) })
+    }
+
+    suspend fun adminDevices(): List<AdminDeviceDto> =
+        getJson<AdminDevicesDto>("/assistant/api/admin/devices").devices
+
+    suspend fun adminRevokeDevice(id: String) {
+        send(Request.Builder()
+            .url(url("/assistant/api/admin/devices/$id"))
+            .delete().build())
+    }
+
+    private suspend fun sendForBody(method: String, path: String, body: JsonObject): String =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(url(path))
+                .method(method, body.toString().toRequestBody(JSON_MEDIA))
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw apiError(response)
+                response.body?.string().orEmpty()
+            }
+        }
+
     // ------------------------------------------------------------------ streaming chat
 
     suspend fun streamMessage(
@@ -187,6 +275,7 @@ class Api(private val store: SecureStore) {
                 messageId = obj["message_id"]?.jsonPrimitive?.intOrNull?.toLong(),
                 content = obj["content"]?.jsonPrimitive?.contentOrNull,
                 tasks = parseTasks(obj["tasks"]),
+                automations = parseProposals(obj["automations"]),
                 identityClaim = obj["identity_claim"]?.jsonPrimitive?.contentOrNull == "true" ||
                     obj["identity_claim"]?.jsonPrimitive?.intOrNull == 1,
             )
@@ -195,6 +284,22 @@ class Api(private val store: SecureStore) {
         }
     } catch (_: Exception) {
         SseEvent.Chunk("")
+    }
+
+
+    private fun parseProposals(element: JsonElement?): List<AutomationProposalDto> {
+        val array = element as? JsonArray ?: return emptyList()
+        return array.mapNotNull { item ->
+            val o = item as? JsonObject ?: return@mapNotNull null
+            val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            AutomationProposalDto(
+                id = id,
+                name = o["name"]?.jsonPrimitive?.contentOrNull ?: "Automatyzacja",
+                trigger = o["trigger"]?.jsonPrimitive?.contentOrNull,
+                skill = o["skill"]?.jsonPrimitive?.contentOrNull,
+                status = o["status"]?.jsonPrimitive?.contentOrNull ?: "proposed",
+            )
+        }
     }
 
     private fun parseTasks(element: JsonElement?): List<TaskCardDto> {

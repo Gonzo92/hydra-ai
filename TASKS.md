@@ -40,6 +40,25 @@
 - [ ] Railway skill go-live once PKP PLK activates the key
 - [ ] n8n owner account, then deliberate workflow activation
 
+## Done — Phase 9 (automation engine)
+
+- [x] Railway live: real `/schedules` + `/operations` schema, train number,
+      carrier, category, platform, delay, countdown, quota headers
+- [x] Morning briefing restored (admin, 06:30, weekdays) with live data
+- [x] Admin panel in Android behind a password session: invites, users,
+      devices, registration switch
+- [x] `GET/DELETE /assistant/api/admin/devices` for cross-profile revocation
+- [x] Automations: spec validation, proposals, approval, scheduler, run audit,
+      budgets, retries, pause/resume/delete/history
+- [x] Closed skill registry (railway, reminder, web watch, news) — no shell,
+      no generated code, n8n not required
+- [x] Deterministic draft fallback when a model refuses to call the tool
+- [x] Android Automations tab + proposal cards in chat; web Automations view
+- [x] 66 unit tests, 13/13 live automation checks, 22/22 enrollment regression
+- [x] `docs/PUBLIC_ARCHITECTURE.md` and the tailnet probe incident note
+- [x] APK 0.1.3 (versionCode 4), same id and signing key
+- [ ] Operator confirms 0.1.3 on the physical device
+
 ## Done — Phase 8.2 (mobile-first onboarding)
 
 - [x] Connection wizard: URL → TLS/reachability/API check → new profile or pairing

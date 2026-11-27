@@ -20,11 +20,32 @@ here is a promise; it is the current order of work.
 | 7 / 7.1 | Skill registry + Railway (PKP PLK) skill, per-user routes, briefings | `835f756`, `ae619e8` |
 | 7.2 | Tailscale serve (3 paths), static install, power independence, clean-boot checkpoint | `d0fc7ec`, `0c5c539`, `2852328` |
 | 8.0 | Onboarding origin hardening, atomic pairing codes, enforced rate limits, proxy token out of git | `31eba7b` |
+| 8.1 | Native Android client (Kotlin + Compose), insets, model identity, task cards | `63e30f7` |
+| 8.2 | Mobile-first onboarding: wizard, invitation codes, registration switch | `79c5552`, `fcf5bc2` |
 
-## Now — Phase 8.2: mobile-first onboarding
+## Done — Phase 9: automation engine
 
-Status: **implemented, tested on the API, built into 0.1.2**. A phone can create
-its own profile or join an existing one without a laptop.
+| Area | Result |
+| --- | --- |
+| Railway | live with the real schema (schedules + operations), platform/carrier/number, delays, countdowns, quota headers |
+| Briefing | restored for the admin at 06:30 on weekdays |
+| Admin (Android) | password-unlocked panel: invites, users, devices, registration switch |
+| Automations | spec + proposals + approval + scheduler + history, no shell/code execution |
+| Clients | Android Automations tab and approval cards; web Automations view |
+| Tests | 66 unit, 13/13 live automations, 22/22 enrollment regression |
+
+## Now — Phase 10: hardening and reach
+
+- Operator confirmation of APK 0.1.3 on hardware.
+- Postgres 16 → 17 window and SD → NVMe migration, restore drill.
+- Native notifications (UnifiedPush or n8n-driven) and Android widget.
+- Voice input (Groq Whisper) and TTS behind the existing quota engine.
+
+
+## Done — Phase 8.2: mobile-first onboarding
+
+Status: **implemented, tested on the API, shipped in 0.1.2/0.1.3**. A phone can
+create its own profile or join an existing one without a laptop.
 
 - Connection wizard with an explicit API descriptor and compatibility check.
 - New profile: display name only, isolated data, automatic entry.
