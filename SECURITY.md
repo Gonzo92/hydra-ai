@@ -53,6 +53,27 @@
    terms or advertised prices conflict with the zero-cost policy. This is a
    control, not a defect.
 
+## Old TLS private key in git history (2026-11-28)
+
+`certs/hydra.key` and `certs/hydra.crt` were committed in `1a82fea`
+(2026-11-25 19:19:11) and removed from HEAD 18 seconds later in `d9cdd43`
+("security: stop tracking certs/, rotate the self-signed TLS key"). The key is
+**not** in the current working tree or HEAD, but it is still recoverable from
+`.git`; any clone with history contains it.
+
+Old certificate: `CN=192.168.68.68, O=HYDRA`, valid 2026-11-25 to 2029-02-27,
+SHA-256 fingerprint
+`3E:52:A0:DF:AF:20:43:43:B3:8F:25:DC:3A:E2:8F:12:B6:3F:93:09:62:CD:22:BA:38:78:08:7A:01:02:55:2A`.
+
+- No tracked file references that fingerprint.
+- The current Pi certificate could not be compared during this check
+  (192.168.68.68 and the tailnet name timed out); clients that pinned the old
+  certificate before rotation may still trust it.
+- Before distributing this repository outside trusted machines: rewrite history
+  (`git filter-repo`) or ship the tree without `.git`, then make sure every
+  client uses the new pin. Do not rewrite shared history without the owner's
+  explicit decision.
+
 ## Operator checklist
 
 - [ ] Change the generated admin password after first login

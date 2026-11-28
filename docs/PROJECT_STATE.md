@@ -45,8 +45,16 @@ Anything below is verified by a command, not assumed. Numbers are a snapshot.
 
 | Suite | Result |
 | --- | --- |
-| `api/tests` unit + security (pytest, in `hydra-api:local`) | **29 passed** |
+| `api/tests` unit + security (pytest, Windows `.venv-test`) | **96 passed, 0 skipped** (2026-11-28, `69de4f6`) |
 | Onboarding security live checks (LAN / tailnet / forged headers) | **pass**, see `TESTS` below |
+
+Pilot omarchy (Dell `192.168.68.65`, 2026-11-28): the clone at
+`/home/gonzo/work/hydra-pocket` uses a **test-only** venv in the repo root
+(`.venv`, Python 3.14.8) with the test dependencies only. It deliberately has no
+`fastembed`, `onnxruntime`, `uvicorn` or `pywebpush`; tests do not need them
+(imports are lazy). With that venv: `cd api &&
+../.venv/bin/python -m pytest tests -q` -> **96 passed, 0 skipped**. This venv
+cannot run the API; it is not a deployment environment.
 
 Live onboarding evidence (2026-11-27, after `31eba7b`):
 
