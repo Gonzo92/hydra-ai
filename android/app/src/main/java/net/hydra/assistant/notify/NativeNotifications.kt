@@ -131,6 +131,11 @@ object NativeNotifications {
                 post(context, item)
                 api.markDelivered(item.id)
             }
+            // The morning briefing is the only moment the widget's snapshot
+            // changes; anything else must not trigger a fetch.
+            if (pending.any { it.title.contains("briefing", ignoreCase = true) }) {
+                net.hydra.assistant.widget.WidgetUpdater.refresh(context)
+            }
         }.isSuccess
 
         if (!ok) {

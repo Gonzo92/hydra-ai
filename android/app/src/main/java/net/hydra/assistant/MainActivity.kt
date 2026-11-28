@@ -47,6 +47,9 @@ class MainActivity : ComponentActivity() {
                 .launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         net.hydra.assistant.notify.NativeNotifications.ensureChannels(this)
+        if (net.hydra.assistant.widget.WidgetUpdater.needsRefresh(this)) {
+            net.hydra.assistant.widget.WidgetUpdater.refresh(this)
+        }
         intent.getLongExtra("hydra_notification", 0L).takeIf { it > 0 }?.let { id ->
             net.hydra.assistant.notify.NativeNotifications.markAcknowledged(this, id)
         }

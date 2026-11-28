@@ -24,8 +24,10 @@ class Settings:
     allow_restricted_terms: bool
     dedupe_window: int
     registry_path: Path
+    local_registry_path: Path
     litellm_config_path: Path
     host_prefix: str
+    version: str
     request_timeout: float
     max_attempts_per_candidate: int
 
@@ -44,8 +46,10 @@ class Settings:
             allow_restricted_terms=_bool("HYDRA_ALLOW_RESTRICTED_TERMS", False),
             dedupe_window=int(os.getenv("HYDRA_DEDUPE_WINDOW", "30")),
             registry_path=Path(os.getenv("HYDRA_REGISTRY", "/app/registry/providers.yaml")),
+            local_registry_path=Path(os.getenv("HYDRA_LOCAL_REGISTRY", "/app/registry/local.yaml")),
             litellm_config_path=Path(os.getenv("HYDRA_LITELLM_CONFIG", "/app/litellm/config.generated.yaml")),
             host_prefix=os.getenv("HYDRA_HOST_PREFIX", "/hostfs"),
+            version=os.getenv("HYDRA_VERSION", "dev"),
             request_timeout=float(os.getenv("HYDRA_REQUEST_TIMEOUT", "120")),
             max_attempts_per_candidate=int(os.getenv("HYDRA_MAX_ATTEMPTS", "2")),
         )

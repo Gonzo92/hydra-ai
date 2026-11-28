@@ -123,6 +123,9 @@ class Api(private val store: SecureStore) {
 
     suspend fun briefing(): BriefingDto = getJson("/assistant/api/briefing")
 
+    /** Frozen morning snapshot for the home-screen widget; never hits PLK. */
+    suspend fun briefingWidget(): WidgetSnapshotDto = getJson("/assistant/api/briefing/widget")
+
     suspend fun railway(): RailwayDto = getJson("/assistant/api/skills/railway/departures?count=2")
 
     suspend fun limits(): JsonObject = getJson("/assistant/api/limits")

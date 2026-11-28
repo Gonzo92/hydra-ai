@@ -17,3 +17,6 @@ node_modules/
 # built APKs and other local artefacts
 artifacts/
 /media/
+
+# local test venv (python 3.13, widget unit tests)
+.venv-test/

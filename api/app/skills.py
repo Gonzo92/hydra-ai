@@ -79,6 +79,93 @@ def put_briefing(owner: str, config: dict) -> None:
     put_config(owner, "briefing", config)
 
 
+# ------------------------------------------------- briefing widget snapshot
+
+
+WIDGET_WINDOW = ("06:30", "07:45")
+WIDGET_TRAINS = 2
+
+
+def _minute_of_day(value: str | None) -> int | None:
+    """Minutes since midnight for "HH:MM" or the time part of an ISO stamp."""
+    if not value or len(value) < 5:
+        return None
+    try:
+        hours, minutes = int(value[:2]), int(value[3:5])
+    except ValueError:
+        return None
+    if not (0 <= hours <= 23 and 0 <= minutes <= 59):
+        return None
+    return hours * 60 + minutes
+
+
+def _widget_key(owner: str) -> str:
+    return f"widget:{owner}"
+
+
+def build_widget_snapshot(owner: str, routes_data: list[dict],
+                          now: datetime | None = None) -> dict:
+    """Freeze the morning departures the widget shows. Makes no PLK request."""
+    now = (now or datetime.now(WARSAW)).astimezone(WARSAW)
+    day = now.date().isoformat()
+    start, end = (_minute_of_day(w) for w in WIDGET_WINDOW)
+    trains: list[dict] = []
+    for route in routes_data:
+        data = route.get("data") or {}
+        if not data.get("available"):
+            continue
+        for dep in data.get("departures") or []:
+            stamp = str(dep.get("expected_departure") or "")
+            if not stamp.startswith(day):
+                continue
+            minute = _minute_of_day(stamp[11:16])
+            if minute is None or minute < start or minute > end:
+                continue
+            trains.append({
+                "time": stamp[11:16],
+                "destination": data.get("to"),
+                "route": route.get("label") or data.get("route"),
+                "train": dep.get("train"),
+                "platform": dep.get("platform"),
+                "delay_minutes": dep.get("delay_minutes") or 0,
+                "cancelled": bool(dep.get("cancelled")),
+            })
+    trains.sort(key=lambda t: t["time"])
+    snapshot = {
+        "available": True,
+        "date": day,
+        "window": {"start": WIDGET_WINDOW[0], "end": WIDGET_WINDOW[1]},
+        "trains": trains[:WIDGET_TRAINS],
+        "generated_at": now.isoformat(),
+        "timezone": "Europe/Warsaw",
+        "plk_calls": 0,
+    }
+    db.execute(
+        "INSERT INTO skill_cache (skill, key, payload, fetched_at) VALUES ('briefing', %s, %s, now()) "
+        "ON CONFLICT (skill, key) DO UPDATE SET payload = EXCLUDED.payload, fetched_at = now()",
+        (_widget_key(owner), json.dumps(snapshot)),
+    )
+    return snapshot
+
+
+def widget_snapshot(owner: str) -> dict:
+    """Last frozen snapshot. Never calls PLK: the widget must not poll."""
+    row = db.fetch_one(
+        "SELECT payload, fetched_at FROM skill_cache WHERE skill = 'briefing' AND key = %s",
+        (_widget_key(owner),))
+    if not row:
+        return {"available": False, "reason": "no_snapshot", "trains": [],
+                "window": {"start": WIDGET_WINDOW[0], "end": WIDGET_WINDOW[1]},
+                "plk_calls": 0}
+    payload = dict(row["payload"] or {}) if isinstance(row["payload"], dict) else {}
+    fetched = row["fetched_at"] if isinstance(row, dict) else None
+    if fetched is not None:
+        payload["fetched_at"] = fetched.isoformat()
+        payload["age_seconds"] = int((datetime.now(timezone.utc) - fetched).total_seconds())
+    payload["plk_calls"] = 0
+    return payload
+
+
 # ------------------------------------------------------------------ credentials
 
 
@@ -642,6 +729,7 @@ def due_briefing_users(now: datetime | None = None) -> list[str]:
 def briefing_notification(owner: str) -> dict:
     """Compose a short, real, LLM-free briefing text from cached departures."""
     data = briefing_routes(owner)
+    build_widget_snapshot(owner, data["routes"])
     lines = []
     for route in data["routes"][:2]:
         d = route["data"]

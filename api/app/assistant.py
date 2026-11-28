@@ -1443,7 +1443,7 @@ async def bootstrap(request: Request):
         "providers": [
             {"id": p["id"], "status": p["status"], "availability": p["availability"],
              "routable": p["routable"], "models": [m["id"] for m in p["models"] if m["routable"]]}
-            for p in data["providers"] if p["status"] == "FREE_VERIFIED"
+            for p in data["providers"] if p["status"] in ("FREE_VERIFIED", "LOCAL")
         ],
         "models": sorted({a for p in data["providers"] for a in p["routable_models"]}),
         "aliases": ["hydra-auto", "hydra-code", "hydra-reasoning", "hydra-fast",
@@ -2754,6 +2754,13 @@ async def railway_stations(request: Request, q: str = ""):
 async def briefing(request: Request):
     owner = _uid(request)
     return skills.briefing_routes(owner)
+
+
+@router.get("/briefing/widget")
+async def briefing_widget(request: Request):
+    """Frozen morning snapshot for the home-screen widget. No PLK request."""
+    owner = _uid(request)
+    return skills.widget_snapshot(owner)
 
 
 def _tool_railway(owner: str, args: dict, priority: str = "normal") -> dict:

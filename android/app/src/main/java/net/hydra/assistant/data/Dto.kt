@@ -348,3 +348,33 @@ data class NotificationHistoryDto(
     val notifications: List<AppNotificationDto> = emptyList(),
     val unread: Int = 0,
 )
+
+@Serializable
+data class WidgetWindowDto(
+    val start: String = "",
+    val end: String = "",
+)
+
+@Serializable
+data class WidgetTrainDto(
+    val time: String = "",
+    val destination: String? = null,
+    val route: String? = null,
+    val train: String? = null,
+    val platform: String? = null,
+    @SerialName("delay_minutes") val delayMinutes: Int = 0,
+    val cancelled: Boolean = false,
+)
+
+@Serializable
+data class WidgetSnapshotDto(
+    val available: Boolean = false,
+    val reason: String? = null,
+    val date: String? = null,
+    val window: WidgetWindowDto? = null,
+    val trains: List<WidgetTrainDto> = emptyList(),
+    @SerialName("generated_at") val generatedAt: String? = null,
+    @SerialName("fetched_at") val fetchedAt: String? = null,
+    @SerialName("age_seconds") val ageSeconds: Long? = null,
+    @SerialName("plk_calls") val plkCalls: Int = 0,
+)

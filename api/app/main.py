@@ -101,15 +101,15 @@ app.include_router(automations.ROUTER)
 
 @app.get("/healthz")
 async def healthz():
-    return {"status": "ok"}
+    return {"status": "ok", "version": settings.version}
 
 
 @app.get("/health")
 async def health():
     checks: dict[str, dict] = {}
     try:
-        db.fetch_one("SELECT 1")
-        checks["database"] = {"ok": True}
+        row = db.fetch_one("SELECT current_setting('server_version') AS v")
+        checks["database"] = {"ok": True, "version": (row or {}).get("v")}
     except Exception as exc:  # noqa: BLE001
         checks["database"] = {"ok": False, "error": str(exc)[:200]}
 
@@ -123,7 +123,7 @@ async def health():
     candidates, _ = orchestrator.candidates_for("auto")
     checks["gateway"] = {"ok": bool(candidates), "eligible_models": len(candidates)}
     overall = checks["database"]["ok"] and checks["gateway"]["ok"]
-    return {"status": "ok" if overall else "degraded", "checks": checks}
+    return {"status": "ok" if overall else "degraded", "version": settings.version, "checks": checks}
 
 
 # --------------------------------------------------------------------------- OpenAI API
@@ -291,7 +291,10 @@ async def overview(request: Request):
     running = db.fetch_one("SELECT count(*) AS n FROM task_queue WHERE status = 'running'") or {"n": 0}
 
     return {
-        "active_providers": sum(1 for p in providers_meta if p["status"] == "FREE_VERIFIED" and p["enabled"]),
+        "active_providers": sum(
+            1 for p in providers_meta
+            if p["status"] in ("FREE_VERIFIED", "LOCAL") and p["enabled"]
+        ),
         "providers": providers_meta,
         "eligible_models": len(candidates),
         "requests_today": today.get("requests", 0),
@@ -299,7 +302,7 @@ async def overview(request: Request):
         "avg_latency_ms": today.get("avg_latency") or 0,
         "failures_today": today.get("failures", 0),
         "api_cost_pln": 0.0,
-        "cost_basis": "only providers with verified zero pricing are routable",
+        "cost_basis": "cloud: verified zero pricing; local: own hardware",
         "queued_tasks": queued["n"],
         "running_tasks": running["n"],
         "system": {**system.snapshot(), "uptime_text": system.human_uptime(system.uptime_seconds())},

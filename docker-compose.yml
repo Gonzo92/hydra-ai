@@ -84,6 +84,7 @@ services:
       LITELLM_URL: http://litellm:4000
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       HYDRA_HOST_PREFIX: /hostfs
+      HYDRA_VERSION: ${HYDRA_VERSION:-dev}
     volumes:
       - ./media:/data/media
       - ./registry:/app/registry:ro

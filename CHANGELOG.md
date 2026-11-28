@@ -1,5 +1,51 @@
 # CHANGELOG
 
+## 2026-11-28 - Phase 10.1: briefing widget, one version across hosts
+
+**Android widget (0.1.12, versionCode 13)**
+
+- `BriefingWidgetProvider` + `WidgetUpdater`: two nearest trains from the
+  morning window 06:30-07:45, rendered from a frozen snapshot.
+- `updatePeriodMillis="0"`: no timer, no background polling. A redraw happens
+  when the morning briefing notification arrives, when the app starts (only if
+  the snapshot is from an earlier day), or when the user taps the widget.
+- Offline: the last snapshot stays on screen with its date and time.
+
+**Backend**
+
+- `GET /assistant/api/briefing/widget` returns the snapshot stored during the
+  briefing. It never calls PLK: `plk_calls` is 0 by construction, and a test
+  fails if `departures()` is reached from that path.
+- `build_widget_snapshot` filters by the configured window and keeps two trains;
+  `briefing_notification` writes the snapshot right before sending the message.
+- `GET /healthz` now reports `version` (from `HYDRA_VERSION`, default `dev`), and
+  `GET /health` reports the Postgres server version, so three hosts can be
+  compared instead of assumed.
+
+**One version, one stack**
+
+- `HYDRA_VERSION` is plumbed through `docker-compose.yml` and
+  `pocket/pocket.env.example`; the value is the deployed commit.
+- No host branches in shared code: `api/`, `dashboard/`, `nginx/` stay identical;
+  Pocket-specific behaviour lives only in `pocket/`.
+
+**Verification**
+
+- `python -m pytest tests -q` in `api/`: 76 passed (71 before, 5 new widget tests).
+- `gradlew assembleDebug`: BUILD SUCCESSFUL, APK 0.1.12, widget receiver present
+  in the packaged manifest.
+- Not verified on a physical device yet; AC-W1, AC-W2, AC-W4 and AC-W5 need the
+  S24 Ultra.
+
+**Deployed 2026-11-28 18:47** on the Pi (`/opt/hydra`, image rebuilt, container
+`hydra-api-1` healthy, `HYDRA_VERSION=2c33ebe+widget`). Previous `api/app` kept at
+`/tmp/hydra-app-backup-1846`. Verified on the S24 Ultra: widget placed on the home
+screen, tap triggered `GET /assistant/api/briefing/widget` from the phone
+(tailnet address) and the server answered 200; the widget rendered the frozen
+snapshot window 06:30-07:45 with "Brak pociagow w oknie" because it was 18:50.
+Two morning trains appear after the next briefing run.
+
+
 ## 2026-11-27 — Phase 11.1: delivery reliability and completion
 
 **P0 — bounded retry, sweep, re-arming**
