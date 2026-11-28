@@ -95,6 +95,7 @@ function fmtDateTime(iso) {
 
 function statusTag(status) {
   if (status === "FREE_VERIFIED") return `<span class="tag free">free verified</span>`;
+  if (status === "LOCAL") return `<span class="tag free">local</span>`;
   if (status === "FREE_UNVERIFIED") return `<span class="tag cfg">free unverified</span>`;
   if (status === "REQUIRES_CONFIGURATION") return `<span class="tag cfg">needs config</span>`;
   if (status === "TEMPORARILY_UNAVAILABLE") return `<span class="tag off">unavailable</span>`;
@@ -221,10 +222,10 @@ async function renderOverview(silent) {
   $("#pill-health").innerHTML = `<i class="dot"></i> ${healthOk ? "nominal" : "degraded"}`;
   $("#pill-cost").textContent = `API cost ${(ov.api_cost_pln || 0).toFixed(2)} PLN`;
 
-  const providers = (ov.providers || []).filter((p) => p.status === "FREE_VERIFIED");
+  const providers = (ov.providers || []).filter((p) => p.status === "FREE_VERIFIED" || p.status === "LOCAL");
   $("#page-overview").innerHTML = `
     <div class="grid g4">
-      ${metricCard("Active providers", fmtInt(ov.active_providers), `${providers.length} verified`) }
+      ${metricCard("Active providers", fmtInt(ov.active_providers), `${providers.length} enabled`) }
       ${metricCard("Eligible models", fmtInt(ov.eligible_models), "routable right now") }
       ${metricCard("Requests today", fmtInt(ov.requests_today), `${fmtInt(ov.failures_today)} failed`) }
       ${metricCard("Tokens today", fmtInt(ov.tokens_today), `avg ${fmtMs(ov.avg_latency_ms)}`) }
@@ -323,7 +324,7 @@ async function renderMobile() {
   const sys = q.system || {};
   const mem = sys.memory || {};
   const healthOk = health.status === "ok";
-  const providers = (q.providers || []).filter((p) => p.status === "FREE_VERIFIED" || p.availability === "cooldown");
+  const providers = (q.providers || []).filter((p) => p.status === "FREE_VERIFIED" || p.status === "LOCAL" || p.availability === "cooldown");
 
   const stateClass = (p) => {
     if (p.availability === "up") return "up";

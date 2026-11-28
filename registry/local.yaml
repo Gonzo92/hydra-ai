@@ -1,0 +1,35 @@
+# Lokalny model na własnym sprzęcie (Ollama / LM Studio / llama.cpp).
+#
+# Ten plik jest jedynym miejscem, które edytujesz, żeby dodać model lokalny.
+# providers.yaml (darmowe providery chmurowe) pozostaje nietknięty.
+#
+# 1. Ustaw enabled: true.
+# 2. Podaj base_url razem z /v1, np.:
+#      Ollama:    http://192.168.1.50:11434/v1
+#      LM Studio: http://192.168.1.50:1234/v1
+#      llama.cpp: http://192.168.1.50:8080/v1
+# 3. Wpisz dokładnie tę nazwę modelu, którą widzi serwer
+#    (Ollama: `ollama list`, np. "qwen2.5:7b").
+# 4. Jeśli serwer wymaga klucza, ustaw api_key_env na nazwę zmiennej
+#    środowiskowej z kluczem. Nie wpisuj klucza do tego pliku.
+#
+# Lokalny provider nie przechodzi testu "czy naprawdę darmowe": koszt to prąd.
+# Gdy komputer jest wyłączony, HYDRA zgłasza błąd tego providera i korzysta
+# z darmowych providerów chmurowych.
+
+enabled: false
+
+provider:
+  id: local
+  name: Lokalny (własny sprzęt)
+  base_url: http://192.168.1.50:11434/v1
+  model: qwen2.5:7b
+  model_name: Qwen 2.5 7B (lokalny)
+  # api_key_env: HYDRA_LOCAL_API_KEY
+  context: 32768
+  capabilities:
+    - auto
+    - fast
+  tools: false
+  vision: false
+  stream: true

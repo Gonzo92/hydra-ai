@@ -27,6 +27,8 @@ def _availability(provider, state: dict, has_key: bool, routable: bool) -> str:
         return "cooldown"
     if provider.needs_key and not has_key:
         return "not_configured"
+    if provider.is_local:
+        return "up" if routable else "idle"
     if provider.status != "FREE_VERIFIED":
         return "not_verified"
     if routable:
@@ -158,6 +160,9 @@ def _capacity_summary(providers: list[dict]) -> dict:
     unknown_routable: list[str] = []
 
     for p in providers:
+        if p.get("status") == "LOCAL":
+            # Local capacity is the PC's own CPU/GPU, not a provider quota.
+            continue
         if not p["routable"]:
             continue
         if p["account"].get("evidence") == "user_verified_console":
@@ -197,6 +202,28 @@ def _capacity_summary(providers: list[dict]) -> dict:
                  "pool is NOT verified, so the only aggregate reported is theoretical. Verified "
                  "aggregate stays null instead of being invented." % providers_with_console),
     }
+
+
+def _usage_totals() -> tuple[dict, dict]:
+    """Cloud and local 24h totals. Local rows are marked in request_log, so
+    disabling local.yaml later does not move history into cloud totals."""
+    totals = db.fetch_one(
+        "SELECT count(*) FILTER (WHERE synthetic = false) AS requests_24h, "
+        "coalesce(sum(total_tokens) FILTER (WHERE synthetic = false), 0) AS tokens_24h, "
+        "count(*) FILTER (WHERE synthetic = true) AS synthetic_requests_24h, "
+        "coalesce(sum(total_tokens) FILTER (WHERE synthetic = true), 0) AS synthetic_tokens_24h, "
+        "count(*) FILTER (WHERE synthetic = false AND ok = false) AS failures_24h "
+        "FROM request_log WHERE ts > now() - interval '24 hours' "
+        "AND is_local = false"
+    ) or {}
+    local_totals = db.fetch_one(
+        "SELECT count(*) AS requests_24h, "
+        "coalesce(sum(total_tokens), 0) AS tokens_24h, "
+        "count(*) FILTER (WHERE ok = false) AS failures_24h "
+        "FROM request_log WHERE ts > now() - interval '24 hours' "
+        "AND is_local = true AND synthetic = false"
+    ) or {}
+    return totals, local_totals
 
 
 def build_usage_payload(include_synthetic: bool = False) -> dict:
@@ -252,14 +279,8 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
             "notes": provider.notes,
         })
 
-    totals = db.fetch_one(
-        "SELECT count(*) FILTER (WHERE synthetic = false) AS requests_24h, "
-        "coalesce(sum(total_tokens) FILTER (WHERE synthetic = false), 0) AS tokens_24h, "
-        "count(*) FILTER (WHERE synthetic = true) AS synthetic_requests_24h, "
-        "coalesce(sum(total_tokens) FILTER (WHERE synthetic = true), 0) AS synthetic_tokens_24h, "
-        "count(*) FILTER (WHERE synthetic = false AND ok = false) AS failures_24h "
-        "FROM request_log WHERE ts > now() - interval '24 hours'"
-    ) or {}
+    local_ids = [p.id for p in registry.providers if p.is_local]
+    totals, local_totals = _usage_totals()
     tasks = db.fetch_one(
         "SELECT count(*) FILTER (WHERE status = 'queued') AS queued, "
         "count(*) FILTER (WHERE status = 'running') AS running FROM task_queue"
@@ -277,7 +298,7 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
             "routable_providers": len(routable),
             "routable_models": sum(len(p["routable_models"]) for p in routable),
         },
-        "capacity": _capacity_summary(providers),
+        "capacity": _capacity_summary([p for p in providers if p["status"] != "LOCAL"]),
         "totals": {
             "requests_24h": int(totals.get("requests_24h") or 0),
             "tokens_24h": int(totals.get("tokens_24h") or 0),
@@ -288,12 +309,20 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
             "running_tasks": int(tasks.get("running") or 0),
             "api_cost_pln": 0.0,
         },
+        "local": {
+            "providers": local_ids,
+            "requests_24h": int(local_totals.get("requests_24h") or 0),
+            "tokens_24h": int(local_totals.get("tokens_24h") or 0),
+            "failures_24h": int(local_totals.get("failures_24h") or 0),
+            "cost_basis": "local_own_hardware",
+        },
         "providers": providers,
         "system": system.snapshot(),
         "notes": [
             "Quota values are provider-reported, user-verified from the console, derived or unknown - never invented.",
             "Unknown remains null and is displayed as 'unknown', not as 0 or 100%.",
             "Synthetic traffic is counted separately and excluded from real totals.",
+            "Local (own-hardware) traffic is excluded from cloud totals and reported under 'local'.",
             "Per-model console limits are not summed into a guaranteed aggregate because quota sharing is unverified.",
         ],
     }

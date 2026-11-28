@@ -1,0 +1,84 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# runit service for HYDRA Pocket (termux-services).
+#
+# PostgreSQL is the native Termux build and must be started by the real
+# Termux user: the server refuses to run as root and PRoot reports uid 0.
+# Everything else runs inside the isolated Debian container. Only the env
+# file and the logs directory are bind-mounted at /run/hydra-secrets; pgdata
+# is never visible inside the container.
+set -euo pipefail
+
+TERMUX_PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+TERMUX_HOME="${HOME:-/data/data/com.termux/files/home}"
+PROOT_NAME="${PROOT_NAME:-hydra}"
+SECRETS_DIR="$TERMUX_HOME/.hydra"
+LOG_DIR="$SECRETS_DIR/logs"
+ENV_FILE="$SECRETS_DIR/pocket.env"
+PGDATA="${PGDATA:-$SECRETS_DIR/pgdata}"
+PGLOG="${PGLOG:-$SECRETS_DIR/postgres.log}"
+PG_CTL="$TERMUX_PREFIX/bin/pg_ctl"
+PG_ISREADY="$TERMUX_PREFIX/bin/pg_isready"
+PROOT_DISTRO="$TERMUX_PREFIX/bin/proot-distro"
+
+log() { printf '[service] %s\n' "$*"; }
+
+# runit restarts us on failure; avoid a hot loop on a permanent config error.
+[ -r "$ENV_FILE" ] || {
+    log "missing $ENV_FILE; run pocket/install.sh"
+    sleep 10
+    exit 1
+}
+
+# shellcheck disable=SC1090
+set -a
+. "$ENV_FILE"
+set +a
+
+start_postgres() {
+    if "$PG_ISREADY" -h 127.0.0.1 -p 5432 -q >/dev/null 2>&1; then
+        log "PostgreSQL already running"
+        return 0
+    fi
+    [ -d "$PGDATA" ] || {
+        log "PGDATA missing at $PGDATA; run the initdb step in the runbook"
+        sleep 10
+        exit 1
+    }
+    log "starting PostgreSQL"
+    if ! "$PG_CTL" -D "$PGDATA" -l "$PGLOG" -o "-k $TERMUX_PREFIX/tmp" start; then
+        log "pg_ctl start failed; see $PGLOG"
+        sleep 10
+        exit 1
+    fi
+}
+
+start_postgres
+
+for _ in $(seq 1 60); do
+    if "$PG_ISREADY" -h 127.0.0.1 -p 5432 -q >/dev/null 2>&1; then
+        break
+    fi
+    sleep 1
+done
+
+if ! "$PG_ISREADY" -h 127.0.0.1 -p 5432 -q >/dev/null 2>&1; then
+    log "PostgreSQL did not become ready; see $PGLOG"
+    sleep 10
+    exit 1
+fi
+
+[ -x "$PROOT_DISTRO" ] || {
+    log "proot-distro not found at $PROOT_DISTRO; run pocket/install.sh"
+    sleep 10
+    exit 1
+}
+
+mkdir -p "$LOG_DIR"
+
+# Exec so runit supervises the container session and signals reach it.
+# Only the env file and the logs directory are bound; pgdata stays outside the
+# container.
+exec "$PROOT_DISTRO" login \
+    --bind "$ENV_FILE:/run/hydra-secrets/pocket.env" \
+    --bind "$LOG_DIR:/run/hydra-secrets/logs" \
+    "$PROOT_NAME" -- /opt/hydra/pocket/start.sh

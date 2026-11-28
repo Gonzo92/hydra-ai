@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import os
 import re
+import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Mapping
 
 from .config import settings
@@ -14,6 +16,9 @@ STATUSES = {
     "REQUIRES_CONFIGURATION",
     "TEMPORARILY_UNAVAILABLE",
     "PAID_BLOCKED",
+    # Own hardware (Ollama, LM Studio, llama.cpp). No cloud account, no price,
+    # no verification date to expire: the cost is your electricity bill.
+    "LOCAL",
 }
 
 CAPABILITIES = {
@@ -138,6 +143,11 @@ class Provider:
     def needs_key(self) -> bool:
         return self.auth != "none"
 
+    @property
+    def is_local(self) -> bool:
+        """True for a provider running on the household's own hardware."""
+        return self.status == "LOCAL"
+
 
 @dataclass
 class Candidate:
@@ -170,71 +180,210 @@ def _account(raw: Mapping[str, Any] | None) -> AccountPlan | None:
     )
 
 
+def _build_provider(p: Mapping[str, Any]) -> Provider:
+    if p.get("status") not in STATUSES:
+        raise ValueError(f"invalid status for provider {p.get('id')}: {p.get('status')}")
+    models = []
+    for m in p.get("models", []):
+        limits = {k: int(v) for k, v in (m.get("limits") or {}).items() if v is not None}
+        models.append(
+            ModelEntry(
+                id=m["id"],
+                name=m.get("name", m["id"]),
+                capabilities=list(m.get("capabilities", [])),
+                context=m.get("context"),
+                tools=bool(m.get("tools", False)),
+                stream=bool(m.get("stream", True)),
+                vision=bool(m.get("vision", False)),
+                pricing_input_per_1m=m.get("pricing_input_per_1m"),
+                pricing_output_per_1m=m.get("pricing_output_per_1m"),
+                notes=m.get("notes", ""),
+                limits=limits,
+                limits_source=m.get("limits_source", "unknown"),
+                shared_group=m.get("shared_group"),
+                quality=m.get("quality"),
+            )
+        )
+    return Provider(
+        id=p["id"],
+        name=p.get("name", p["id"]),
+        status=p["status"],
+        base_url=p["base_url"],
+        auth=p.get("auth", "bearer"),
+        api_key_env=p.get("api_key_env"),
+        api_key_header=p.get("api_key_header"),
+        docs=p.get("docs", ""),
+        verified_at=p.get("verified_at"),
+        zero_cost_guaranteed=bool(p.get("zero_cost_guaranteed", False)),
+        requires_payment_method=bool(p.get("requires_payment_method", True)),
+        commercial_use=p.get("commercial_use", "unknown"),
+        limits=p.get("limits", {}) or {},
+        models=models,
+        notes=p.get("notes", ""),
+        synthetic=bool(p.get("synthetic", False)),
+        zero_cost_model_suffix=p.get("zero_cost_model_suffix"),
+        extra_env_required=list(p.get("extra_env_required", []) or []),
+        account=_account(p.get("account")),
+        quota_relationship=p.get("quota_relationship", "unknown"),
+        effective_cost=p.get("effective_cost", "unknown"),
+    )
+
+
+def _local_dict(raw: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Turn the small editable local.yaml into a registry provider."""
+    if not isinstance(raw, Mapping):
+        raise ValueError("local.yaml root must be a mapping")
+    p = raw.get("provider")
+    if p is None:
+        p = {}
+    if not isinstance(p, Mapping):
+        raise ValueError("local.yaml 'provider' must be a mapping")
+    base_url = str(p.get("base_url") or "").strip().rstrip("/")
+    model_id = str(p.get("model") or "").strip()
+    if not base_url or not model_id:
+        return None
+    if not re.match(r"^https?://[^\s/]+", base_url):
+        raise ValueError(f"base_url is not an http(s) URL: {base_url!r}")
+    if not base_url.endswith("/v1"):
+        raise ValueError(f"base_url must end with /v1: {base_url!r}")
+    caps = [c for c in (p.get("capabilities") or ["auto"]) if c in CAPABILITIES] or ["auto"]
+    auth = p.get("auth") or ("bearer" if p.get("api_key_env") else "none")
+    return {
+        "id": p.get("id") or "local",
+        "name": p.get("name") or "Lokalny (własny sprzęt)",
+        "status": "LOCAL",
+        "base_url": base_url,
+        "auth": auth,
+        "api_key_env": p.get("api_key_env"),
+        "api_key_header": p.get("api_key_header"),
+        "docs": p.get("docs", "docs/LOCAL-PROVIDER.md"),
+        "verified_at": None,
+        "zero_cost_guaranteed": True,
+        "requires_payment_method": False,
+        "commercial_use": "allowed",
+        "effective_cost": "zero",
+        "limits": {"note": "Własny sprzęt — bez limitu dostawcy i bez opłaty za token."},
+        "notes": "Skierowany ręcznie w local.yaml; nie podlega weryfikacji darmowości.",
+        "models": [{
+            "id": model_id,
+            "name": p.get("model_name") or model_id,
+            "capabilities": caps,
+            "context": int(p.get("context") or 8192),
+            "tools": bool(p.get("tools", "tools" in caps)),
+            "vision": bool(p.get("vision", "vision" in caps)),
+            "stream": bool(p.get("stream", True)),
+            "pricing_input_per_1m": 0.0,
+            "pricing_output_per_1m": 0.0,
+        }],
+    }
+
+
+def _enabled(value: Any, path) -> bool:
+    """Parse the local.yaml switch. Quoted \"false\" must not enable the provider."""
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in {"0", "false", "no", "off"}:
+            return False
+        if text in {"1", "true", "yes", "on"}:
+            return True
+        if text:
+            warnings.warn(
+                f"local provider file {path}: enabled={value!r} interpreted as true "
+                "(use true/false)"
+            )
+            return True
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    if value is None:
+        return False
+    warnings.warn(
+        f"local provider file {path}: enabled={value!r} interpreted as {bool(value)} "
+        "(use true/false)"
+    )
+    return bool(value)
+
+
+def _load_local(path) -> list[Provider]:
+    """Read the optional local-model file. Disabled or malformed: no provider."""
+    import yaml
+
+    if not path or not Path(path).exists():
+        return []
+    try:
+        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8-sig")) or {}
+    except Exception as exc:  # noqa: BLE001 - a broken local file must not stop HYDRA
+        warnings.warn(f"local provider file {path} is not valid YAML: {exc}")
+        return []
+    if not isinstance(raw, Mapping):
+        warnings.warn(
+            f"local provider file {path} must be a YAML mapping with 'enabled' and "
+            "'provider'; the local provider is ignored"
+        )
+        return []
+    if not _enabled(raw.get("enabled"), path):
+        return []
+    try:
+        data = _local_dict(raw)
+    except (AttributeError, TypeError, ValueError) as exc:
+        warnings.warn(f"local provider file {path} is enabled but invalid: {exc}")
+        return []
+    if data is None:
+        warnings.warn(
+            f"local provider file {path} is enabled but base_url/model is missing; "
+            "the local provider is ignored"
+        )
+        return []
+    try:
+        return [_build_provider(data)]
+    except (KeyError, TypeError, ValueError) as exc:
+        warnings.warn(f"local provider file {path} is enabled but invalid: {exc}")
+        return []
+
+
 def _load(path) -> list[Provider]:
     import yaml
 
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     out: list[Provider] = []
     for p in raw.get("providers", []):
-        if p.get("status") not in STATUSES:
-            raise ValueError(f"invalid status for provider {p.get('id')}: {p.get('status')}")
-        models = []
-        for m in p.get("models", []):
-            limits = {k: int(v) for k, v in (m.get("limits") or {}).items() if v is not None}
-            models.append(
-                ModelEntry(
-                    id=m["id"],
-                    name=m.get("name", m["id"]),
-                    capabilities=list(m.get("capabilities", [])),
-                    context=m.get("context"),
-                    tools=bool(m.get("tools", False)),
-                    stream=bool(m.get("stream", True)),
-                    vision=bool(m.get("vision", False)),
-                    pricing_input_per_1m=m.get("pricing_input_per_1m"),
-                    pricing_output_per_1m=m.get("pricing_output_per_1m"),
-                    notes=m.get("notes", ""),
-                    limits=limits,
-                    limits_source=m.get("limits_source", "unknown"),
-                    shared_group=m.get("shared_group"),
-                    quality=m.get("quality"),
-                )
-            )
-        out.append(
-            Provider(
-                id=p["id"],
-                name=p.get("name", p["id"]),
-                status=p["status"],
-                base_url=p["base_url"],
-                auth=p.get("auth", "bearer"),
-                api_key_env=p.get("api_key_env"),
-                api_key_header=p.get("api_key_header"),
-                docs=p.get("docs", ""),
-                verified_at=p.get("verified_at"),
-                zero_cost_guaranteed=bool(p.get("zero_cost_guaranteed", False)),
-                requires_payment_method=bool(p.get("requires_payment_method", True)),
-                commercial_use=p.get("commercial_use", "unknown"),
-                limits=p.get("limits", {}) or {},
-                models=models,
-                notes=p.get("notes", ""),
-                synthetic=bool(p.get("synthetic", False)),
-                zero_cost_model_suffix=p.get("zero_cost_model_suffix"),
-                extra_env_required=list(p.get("extra_env_required", []) or []),
-                account=_account(p.get("account")),
-                quota_relationship=p.get("quota_relationship", "unknown"),
-                effective_cost=p.get("effective_cost", "unknown"),
-            )
-        )
+        out.append(_build_provider(p))
     return out
 
 
 class Registry:
-    def __init__(self, path=None) -> None:
+    def __init__(self, path=None, local_path=None) -> None:
         self.path = path or settings.registry_path
+        self.local_path = local_path or settings.local_registry_path
         self.providers: list[Provider] = []
         self.loaded_at: datetime | None = None
 
+    def _resolved_local_path(self) -> Path:
+        """Prefer the configured file; on a dev checkout fall back to repo/registry."""
+        path = Path(self.local_path) if self.local_path else Path("/app/registry/local.yaml")
+        if path.exists():
+            return path
+        if str(path).replace("\\", "/") == "/app/registry/local.yaml":
+            fallback = Path(__file__).resolve().parents[2] / "registry" / "local.yaml"
+            if fallback.exists():
+                return fallback
+        return path
+
     def load(self) -> None:
-        self.providers = _load(self.path)
+        providers = _load(self.path)
+        known = {p.id for p in providers}
+        for local in _load_local(self._resolved_local_path()):
+            if local.id in known:
+                warnings.warn(
+                    f"local provider id {local.id!r} collides with a cloud provider; "
+                    "the local entry is ignored"
+                )
+                continue
+            providers.append(local)
+            known.add(local.id)
+        self.providers = providers
         self.loaded_at = datetime.now(timezone.utc)
 
     def by_id(self, provider_id: str) -> Provider | None:
@@ -253,6 +402,8 @@ class Registry:
 
     def effective_cost(self, provider: Provider, model: ModelEntry) -> tuple[bool, str]:
         """Account-aware cost verdict. Catalog price is never rewritten."""
+        if provider.is_local:
+            return True, "local_own_hardware"
         if model.pricing_known_zero:
             return True, "catalog_zero"
         account = provider.account
@@ -284,12 +435,15 @@ class Registry:
             return False, "synthetic_excluded"
         if not enabled:
             return False, "disabled_in_dashboard"
-        if provider.status != "FREE_VERIFIED":
+        if provider.status not in ("FREE_VERIFIED", "LOCAL"):
             return False, f"status_{provider.status.lower()}"
-        if provider.requires_payment_method:
-            return False, "requires_payment_method"
-        if provider.commercial_use == "restricted" and not settings.allow_restricted_terms:
-            return False, "commercial_use_restricted"
+        # A local model needs no payment method, commercial-use verdict or
+        # account evidence; those rules exist to stop silent cloud charges.
+        if not provider.is_local:
+            if provider.requires_payment_method:
+                return False, "requires_payment_method"
+            if provider.commercial_use == "restricted" and not settings.allow_restricted_terms:
+                return False, "commercial_use_restricted"
         ok, reason = self.effective_cost(provider, model)
         if not ok:
             return False, reason

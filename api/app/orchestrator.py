@@ -378,8 +378,8 @@ def _log(request_id: str, alias: str, cand: Candidate | None, status: int | None
     usage = usage or {}
     db.execute(
         "INSERT INTO request_log (request_id, alias, provider, model, status, ok, latency_ms, "
-        "prompt_tokens, completion_tokens, total_tokens, tokens_source, stream, client, error, synthetic, priority, user_id) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        "prompt_tokens, completion_tokens, total_tokens, tokens_source, stream, client, error, synthetic, priority, user_id, is_local) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (
             request_id, alias,
             cand.provider.id if cand else None,
@@ -391,6 +391,7 @@ def _log(request_id: str, alias: str, cand: Candidate | None, status: int | None
             bool(cand and cand.provider.synthetic),
             priority,
             user_id,
+            bool(cand and cand.provider.is_local),
         ),
     )
 
