@@ -1,5 +1,48 @@
 # CHANGELOG
 
+## 2026-11-28 - Local provider, persistent local usage, deployed 33e0b46
+
+**Local provider (own hardware)**
+
+- `registry/local.yaml` (shipped with `enabled: false`) describes one
+  OpenAI-compatible server: Ollama, LM Studio or llama.cpp. `base_url` must be
+  an `http(s)` URL ending in `/v1`; `model` is the server-side model name.
+- `Registry.load()` appends the local provider to `providers.yaml` without
+  touching the cloud registry. Such providers get status `LOCAL`,
+  `is_local`/`is_local` eligibility bypasses cloud payment and commercial-use
+  rules, and cost is reported as `local_own_hardware`.
+- Broken local files (invalid YAML, wrong structure, missing fields, bad URL)
+  warn with the file name and are ignored; API startup is never blocked.
+  `enabled` accepts booleans and quoted `true/false`, `1/0`, `yes/no`, `on/off`;
+  other non-empty values are treated as enabled and produce a warning.
+- `/assistant/api/bootstrap`, admin overview and dashboard show the local
+  provider with a `local` tag.
+
+**Statistics**
+
+- `request_log.is_local` (migration: `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`,
+  index included) marks local traffic at insert time. Cloud 24h totals exclude
+  `is_local = true`, local totals exclude `synthetic = true`; history stays
+  separate after `local.yaml` is disabled or removed.
+
+**Verification**
+
+- `python -m pytest tests -q` in `api/`: **96 passed, 0 skipped** (71
+  pre-existing, 5 widget, 20 local-provider tests).
+- `node --check dashboard/app.js`: OK.
+- Not verified on the Pi: a real local model, because none is configured there.
+
+**Deployed 2026-11-28 20:09** on the Pi (`/opt/hydra`, image rebuilt,
+`hydra-api-1` healthy, `HYDRA_VERSION=33e0b46`). Backups:
+`/tmp/hydra-app-backup-20261128-200928` and
+`/tmp/hydra-env-backup-20261128-200928`. Verified: `/healthz` version
+`33e0b46`, `/health` 200 with Postgres 16.16, `request_log.is_local` present,
+widget endpoint 401 without auth, admin login 200, no errors in 2 minutes.
+
+The Pi is **deployed, not committed**: `/opt/hydra` HEAD remains `2c33ebe` and
+the 24 API files were copied from the worktree. Provenance, hashes and rollback
+live in `/opt/hydra/DEPLOY-STATE.md`; see `docs/HANDOVER.md`.
+
 ## 2026-11-28 - Phase 10.1: briefing widget, one version across hosts
 
 **Android widget (0.1.12, versionCode 13)**
@@ -38,7 +81,9 @@
   S24 Ultra.
 
 **Deployed 2026-11-28 18:47** on the Pi (`/opt/hydra`, image rebuilt, container
-`hydra-api-1` healthy, `HYDRA_VERSION=2c33ebe+widget`). Previous `api/app` kept at
+`hydra-api-1` healthy, `HYDRA_VERSION=2c33ebe+widget`). This widget-only deploy
+was **superseded at 20:09 by `33e0b46`**; the current production version is
+`33e0b46` (see the entry above). Previous `api/app` kept at
 `/tmp/hydra-app-backup-1846`. Verified on the S24 Ultra: widget placed on the home
 screen, tap triggered `GET /assistant/api/briefing/widget` from the phone
 (tailnet address) and the server answered 200; the widget rendered the frozen

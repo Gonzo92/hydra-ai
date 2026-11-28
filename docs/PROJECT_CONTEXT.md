@@ -20,7 +20,7 @@ one Raspberry Pi, a handful of devices, no cloud dependency, no paid inference.
 | LAN | 192.168.68.68 (Wi-Fi, independent power supply) |
 | Tailnet | 100.125.123.116, MagicDNS `hydra.taild490a1.ts.net` |
 | SSH | `ssh -i ~/.ssh/id_ed25519_rpi gonzo@192.168.68.68`, key-only |
-| Repo on host | `/opt/hydra` (local-only git repository, no remote) |
+| Repo on host | `/opt/hydra` (git HEAD `2c33ebe`; deployed code copied from `33e0b46`, provenance in `DEPLOY-STATE.md`; no remote) |
 
 The Pi does not depend on the ASUS laptop for power or networking.
 

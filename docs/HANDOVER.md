@@ -1,6 +1,8 @@
 # HYDRA — handover checkpoint
 
-Last verified: 2026-11-27, commit `31eba7b`, all six containers healthy.
+Last verified: 2026-11-28, deployed code `33e0b46`, all six containers healthy.
+Production provenance lives in `/opt/hydra/DEPLOY-STATE.md`; read it before
+assuming the Pi's git HEAD matches the running code.
 
 If you are a new session, read in this order: `docs/PROJECT_CONTEXT.md` →
 `docs/PROJECT_STATE.md` → this file → `AGENTS.md`. Then run the two commands in
@@ -11,9 +13,10 @@ If you are a new session, read in this order: `docs/PROJECT_CONTEXT.md` →
 ```bash
 ssh -i ~/.ssh/id_ed25519_rpi gonzo@192.168.68.68
 cd /opt/hydra
-git log --oneline -1
+cat DEPLOY-STATE.md | head -20
+git status --short api/app     # deployed files show as modified; expected
 docker compose ps
-curl -s 127.0.0.1:8080/health
+curl -s 127.0.0.1:8080/healthz # must show HYDRA_VERSION from .env
 ```
 
 If the Pi is unreachable on the LAN, try the tailnet name
@@ -24,8 +27,9 @@ physical/operator issue, not a code issue.
 
 | What | Where |
 | --- | --- |
-| Production checkout | `/opt/hydra` on the Pi (git repo, branch `master`) |
+| Production tree | `/opt/hydra` on the Pi (git HEAD `2c33ebe`; deployed code is copied from `33e0b46`, see `/opt/hydra/DEPLOY-STATE.md`) |
 | Operator checkout | `C:\AI\HYDRA` (Windows) |
+| Development checkout | `C:\AI\HYDRA-POCKET` (Windows, branch `experimental/android-host`) |
 | Android client | `android/` in the same repo |
 | Secrets | `/opt/hydra/.env`, `/opt/hydra/secrets/` (never committed) |
 | Backups | `/opt/hydra/backups/*.tar.gz.enc`, nightly systemd timer |
@@ -33,31 +37,49 @@ physical/operator issue, not a code issue.
 
 ## Deploy loop
 
+Current production is **deployed, not committed**: code is copied from the
+Windows worktree and `/opt/hydra` keeps an older git HEAD. The authoritative
+record of the deployed commit, file hashes, backups and rollback is
+`/opt/hydra/DEPLOY-STATE.md`.
+
 ```bash
-# rebuild API after touching api/
-docker compose up -d --build api
+# 1. copy the API files from the Windows checkout (example: commit 33e0b46)
+scp api/app/*.py api/app/schema.sql gonzo@192.168.68.68:/opt/hydra/api/app/
+
+# 2. set the version to the short commit hash (only .env change)
+ssh gonzo@192.168.68.68 "cd /opt/hydra && sed -i 's/^HYDRA_VERSION=.*/HYDRA_VERSION=33e0b46/' .env"
+
+# 3. rebuild and restart only the API
+ssh gonzo@192.168.68.68 'cd /opt/hydra && docker compose up -d --build api'
+
+# 4. update /opt/hydra/DEPLOY-STATE.md with commit, hashes, backups, rollback
 
 # reload nginx config after touching nginx/
 docker compose up -d --force-recreate web
 docker compose exec web nginx -t
-
-# unit tests (pytest is not in the image; install it in a throwaway container)
-docker run --rm --dns 1.1.1.1 -v /opt/hydra/api:/src -w /src hydra-api:local \
-  sh -c 'pip install -q pytest 2>&1 | tail -1; python -m pytest -q tests'
 ```
+
+Unit tests run in the Windows checkout, not in the image: `cd api;
+.\.venv-test\Scripts\python.exe -m pytest tests -q`.
 
 `api` builds use `network: host` because the Docker daemon resolver on this host
 is unreliable. Do not remove that without proving builds still resolve DNS.
 
 ## Synchronising with the Windows checkout
 
-The Pi repository has no remote. Two working methods:
+The source of truth is the Windows development checkout
+(`C:\AI\HYDRA-POCKET`). **Commits are made there, not on the Pi.** The Pi
+repository has no remote and its HEAD is older than the deployed code; running
+`git commit` or `git checkout` on the Pi would create a divergent history or
+revert deployed files.
 
-1. On the Pi: `git bundle create /tmp/hydra.bundle --all`, copy the bundle, then
-   `git fetch /path/hydra.bundle master`.
-2. Tar the tree (excluding `data/`, `secrets/`, `certs/`, `backups/`), extract
-   locally, and keep the local clone's `origin` pointed at
-   `ssh://gonzo@192.168.68.68/opt/hydra` for fetches.
+Two ways to move work to the Pi:
+
+1. Deploy by copying the files (current method; see "Deploy loop" and
+   `/opt/hydra/DEPLOY-STATE.md`).
+2. Move history with a bundle: on the composing machine
+   `git bundle create /tmp/hydra.bundle --all`, copy it, then fetch from the
+   bundle on the Pi. This updates objects only; it does not deploy code.
 
 Git over SSH from Windows needs an explicit ssh path:
 
@@ -65,9 +87,9 @@ Git over SSH from Windows needs an explicit ssh path:
 git config core.sshCommand "C:/Windows/System32/OpenSSH/ssh.exe -i C:/Users/Gozno/.ssh/id_ed25519_rpi -o BatchMode=yes"
 ```
 
-Commits are made on the Pi. Pushing to a non-bare checkout is refused by
-default; use `receive.denyCurrentBranch=updateInstead` only if you accept that
-the working tree is updated under a running stack.
+Do not enable `receive.denyCurrentBranch=updateInstead` to push into `/opt/hydra`
+without a deliberate decision: it updates the tree under a running stack and
+still does not rebuild the API image.
 
 ## Security invariants (check these after any auth change)
 
