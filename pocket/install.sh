@@ -194,7 +194,7 @@ export PIP_DISABLE_PIP_VERSION_CHECK=1
 echo "[provision] apt packages"
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
-    python3 python3-venv python3-pip nginx openssl curl ca-certificates
+    python3 python3-venv python3-pip postgresql-client nginx openssl curl ca-certificates
 
 if [ ! -x /opt/hydra-venv/bin/python ]; then
     echo "[provision] creating venv at /opt/hydra-venv"

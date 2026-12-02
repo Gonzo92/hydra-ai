@@ -12,7 +12,7 @@ from datetime import datetime
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import assistant, auth, automations, crypto, embeddings, media, orchestrator, reporting, system, tasks
+from . import admin_ops, assistant, auth, automations, crypto, embeddings, media, orchestrator, reporting, system, tasks
 from .config import settings
 from .db import db
 from .registry import registry
@@ -93,6 +93,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="HYDRA Gateway", version="0.2.0", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(assistant.router)
+app.include_router(admin_ops.router)
 app.include_router(automations.ROUTER)
 
 

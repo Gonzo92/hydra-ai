@@ -11,6 +11,10 @@ const TITLES = {
   queue: ["Task Queue", "asynchronous jobs waiting for free capacity"],
   workflows: ["Workflows", "n8n automation surface"],
   benchmarks: ["Benchmarks", "latency and success derived from real traffic"],
+  devices: ["Devices & Pairing", "every paired phone, pairing codes and revocation"],
+  users: ["Users & Invites", "profiles, invitation codes and registration"],
+  backups: ["Backups", "database dumps taken on demand, listed with size"],
+  updates: ["Updates", "installed version, schema and code timestamps"],
   system: ["System Health", "host resources on the Raspberry Pi"],
   credentials: ["API Credentials", "provider keys, encrypted at rest"],
   settings: ["Settings", "policy, client wiring and operator actions"],
@@ -188,6 +192,10 @@ const renderers = {
   queue: renderQueue,
   workflows: renderWorkflows,
   benchmarks: renderBenchmarks,
+  devices: renderDevices,
+  users: renderUsers,
+  backups: renderBackups,
+  updates: renderUpdates,
   system: renderSystem,
   credentials: renderCredentials,
   settings: renderSettings,
@@ -938,6 +946,299 @@ client.chat.completions.create(model="hydra-auto",
       toast("password updated");
       $("#pw-current").value = "";
       $("#pw-new").value = "";
+    } catch (err) { toast(String(err.message), true); }
+  };
+}
+
+/* ---------------------------------------------------------------- admin ops */
+
+function fmtBytes(n) {
+  if (!n) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let v = Number(n), i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; }
+  return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+function fmtTime(value) {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" });
+}
+
+async function renderDevices() {
+  const [dev, enr] = await Promise.all([
+    api("/assistant/api/admin/devices"),
+    api("/assistant/api/admin/enrollment"),
+  ]);
+  const devices = dev.devices || [];
+  const active = devices.filter((d) => !d.revoked).length;
+  $("#page-devices").innerHTML = `
+    <div class="grid g3">
+      ${metricCard("Paired devices", fmtInt(active), `${devices.length} total, ${devices.length - active} revoked`)}
+      ${metricCard("Registration", enr.registration_open ? "open" : "closed", enr.registration_open ? "new profiles can be created" : "only pairing codes work")}
+      ${metricCard("Invites", fmtInt((enr.invites || []).length), "unused invitation codes")}
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>Pairing</h2>
+      <p class="small dim">A pairing code attaches a new phone to the profile that issues it. It is valid for 10 minutes and can be used once.</p>
+      <button class="btn primary" id="btn-pair">Generate pairing code</button>
+      <div id="pair-out" class="small mono" style="margin-top:10px"></div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>Devices</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Profile</th><th>Label</th><th>Role</th><th>Last seen</th><th>Created</th><th>State</th><th></th></tr></thead>
+          <tbody>
+            ${devices.map((d) => `
+              <tr>
+                <td>${esc(d.username)}${d.display_name ? ` <span class="dim small">${esc(d.display_name)}</span>` : ""}</td>
+                <td class="mono">${esc(d.label || "-")}</td>
+                <td>${esc(d.role || "-")}</td>
+                <td class="small">${fmtTime(d.last_seen)}</td>
+                <td class="small">${fmtTime(d.created_at)}</td>
+                <td><span class="tag ${d.revoked ? "paid" : "free"}">${d.revoked ? "revoked" : "active"}</span></td>
+                <td>${d.revoked ? "" : `<button class="btn" data-revoke="${esc(d.id)}">Revoke</button>`}</td>
+              </tr>`).join("") || '<tr><td colspan="7" class="dim">no devices</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>Invitation codes</h2>
+      <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+        <label class="small">Label<input id="inv-label" placeholder="optional" /></label>
+        <label class="small">Valid hours<input id="inv-ttl" type="number" value="24" min="1" max="720" /></label>
+        <button class="btn" id="btn-invite">Create invite</button>
+        <button class="btn" id="btn-reg">${enr.registration_open ? "Close" : "Open"} registration</button>
+      </div>
+      <div style="height:10px"></div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Code</th><th>Label</th><th>Expires</th><th></th></tr></thead>
+          <tbody>
+            ${(enr.invites || []).map((i) => `
+              <tr>
+                <td class="mono">${esc(i.code)}</td>
+                <td>${esc(i.label || "-")}</td>
+                <td class="small">${fmtTime(i.expires_at)}</td>
+                <td><button class="btn" data-invite="${esc(i.code)}">Revoke</button></td>
+              </tr>`).join("") || '<tr><td colspan="4" class="dim">no open invites</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+
+  $("#btn-pair").onclick = async () => {
+    try {
+      const r = await api("/assistant/api/devices/pair-code", { method: "POST" });
+      $("#pair-out").innerHTML = `code <b>${esc(r.code)}</b> — valid ${esc(r.expires_in_minutes)} min`;
+    } catch (err) { toast(String(err.message), true); }
+  };
+  $$("[data-revoke]").forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm("Revoke this device? It loses access immediately.")) return;
+      try {
+        await api(`/assistant/api/admin/devices/${b.dataset.revoke}`, { method: "DELETE" });
+        toast("device revoked");
+        renderDevices();
+      } catch (err) { toast(String(err.message), true); }
+    };
+  });
+  $("#btn-invite").onclick = async () => {
+    try {
+      const r = await api("/assistant/api/admin/enrollment/invites", {
+        method: "POST",
+        body: { label: $("#inv-label").value || null, ttl_hours: Number($("#inv-ttl").value) || 24 },
+      });
+      toast(`invite ${r.code}`);
+      renderDevices();
+    } catch (err) { toast(String(err.message), true); }
+  };
+  $("#btn-reg").onclick = async () => {
+    try {
+      await api("/assistant/api/admin/enrollment", {
+        method: "PUT",
+        body: { registration_open: !enr.registration_open },
+      });
+      renderDevices();
+    } catch (err) { toast(String(err.message), true); }
+  };
+  $$("[data-invite]").forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await api(`/assistant/api/admin/enrollment/invites/${b.dataset.invite}`, { method: "DELETE" });
+        renderDevices();
+      } catch (err) { toast(String(err.message), true); }
+    };
+  });
+}
+
+async function renderUsers() {
+  const data = await api("/assistant/api/users");
+  const users = data.users || [];
+  $("#page-users").innerHTML = `
+    <div class="card">
+      <h2>Profiles</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Username</th><th>Display name</th><th>Role</th><th>State</th><th>Conversations</th><th>Memories</th><th></th></tr></thead>
+          <tbody>
+            ${users.map((u) => `
+              <tr>
+                <td class="mono">${esc(u.username)}</td>
+                <td>${esc(u.display_name || "-")}</td>
+                <td>${esc(u.role)}</td>
+                <td><span class="tag ${u.enabled ? "free" : "paid"}">${u.enabled ? "enabled" : "disabled"}</span></td>
+                <td>${fmtInt(u.conversations)}</td>
+                <td>${fmtInt(u.memories)}</td>
+                <td>
+                  <button class="btn" data-toggle="${esc(u.id)}">${u.enabled ? "Disable" : "Enable"}</button>
+                  <button class="btn" data-del="${esc(u.id)}" data-name="${esc(u.username)}">Delete</button>
+                </td>
+              </tr>`).join("") || '<tr><td colspan="7" class="dim">no profiles</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>New profile</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+        <label class="small">Username<input id="u-name" placeholder="jan" /></label>
+        <label class="small">Display name<input id="u-display" placeholder="Jan" /></label>
+        <label class="small">Password<input id="u-pass" type="password" placeholder="min 10 chars" /></label>
+        <label class="small">Role<select id="u-role"><option value="user">user</option><option value="admin">admin</option></select></label>
+        <button class="btn primary" id="btn-user">Create</button>
+      </div>
+      <p class="small dim" style="margin-top:8px">Passwords are stored as argon2 hashes on the hub. The user signs in with the same username and password.</p>
+    </div>`;
+
+  $("#btn-user").onclick = async () => {
+    try {
+      await api("/assistant/api/users", {
+        method: "POST",
+        body: {
+          username: $("#u-name").value.trim(),
+          display_name: $("#u-display").value.trim() || null,
+          password: $("#u-pass").value,
+          role: $("#u-role").value,
+        },
+      });
+      toast("profile created");
+      renderUsers();
+    } catch (err) { toast(String(err.message), true); }
+  };
+  $$("[data-toggle]").forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await api(`/assistant/api/users/${b.dataset.toggle}`, { method: "PATCH", body: { enabled: b.textContent === "Enable" } });
+        renderUsers();
+      } catch (err) { toast(String(err.message), true); }
+    };
+  });
+  $$("[data-del]").forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(`Delete profile ${b.dataset.name} with its conversations and memories?`)) return;
+      try {
+        await api(`/assistant/api/users/${b.dataset.del}`, { method: "DELETE" });
+        toast("profile deleted");
+        renderUsers();
+      } catch (err) { toast(String(err.message), true); }
+    };
+  });
+}
+
+async function renderBackups() {
+  const data = await api("/admin/api/backups");
+  const files = data.files || [];
+  const total = files.reduce((sum, f) => sum + (f.size_bytes || 0), 0);
+  $("#page-backups").innerHTML = `
+    <div class="grid g3">
+      ${metricCard("Dumps", fmtInt(files.length), fmtBytes(total))}
+      ${metricCard("pg_dump", data.pg_dump_available ? "available" : "missing", data.pg_dump_available ? "backups can be created here" : "install postgresql-client")}
+      ${metricCard("Directory", data.dir_exists ? "present" : "not created", `<span class="mono small">${esc(data.dir)}</span>`)}
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>Create a dump</h2>
+      <p class="small dim">Runs pg_dump against the live database and stores a custom-format dump in the directory above. It does not touch providers or files outside that directory.</p>
+      <button class="btn primary" id="btn-dump" ${data.pg_dump_available ? "" : "disabled"}>Create backup now</button>
+      <div id="dump-out" class="small mono" style="margin-top:10px"></div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="card">
+      <h2>Existing dumps</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>File</th><th>Size</th><th>Created</th></tr></thead>
+          <tbody>
+            ${files.map((f) => `
+              <tr><td class="mono">${esc(f.name)}</td><td>${fmtBytes(f.size_bytes)}</td><td class="small">${fmtTime(f.modified)}</td></tr>`).join("")
+              || '<tr><td colspan="3" class="dim">no dumps yet</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+      <p class="small dim" style="margin-top:8px">Restore: <span class="mono">pg_restore -h 127.0.0.1 -U hydra -d hydra --clean &lt;file&gt;</span>. Keep a copy off the phone; a dump on the same device is not a backup.</p>
+    </div>`;
+
+  if (data.pg_dump_available) {
+    $("#btn-dump").onclick = async () => {
+      const btn = $("#btn-dump");
+      btn.disabled = true;
+      $("#dump-out").textContent = "running pg_dump…";
+      try {
+        const r = await api("/admin/api/backups", { method: "POST" });
+        $("#dump-out").textContent = `created ${r.file.name} (${fmtBytes(r.file.size_bytes)})`;
+        toast("backup created");
+        renderBackups();
+      } catch (err) {
+        $("#dump-out").textContent = String(err.message);
+        toast(String(err.message), true);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
+}
+
+async function renderUpdates() {
+  const data = await api("/admin/api/updates");
+  $("#page-updates").innerHTML = `
+    <div class="grid g3">
+      ${metricCard("Version", esc(data.version || "dev"), data.git_head ? `git ${esc(data.git_head)}` : "no git metadata inside the container")}
+      ${metricCard("Schema", data.schema_tables === null ? "unknown" : `${fmtInt(data.schema_tables)} tables`, "public schema")}
+      ${metricCard("Auto-update", "off", "the hub never updates itself")}
+    </div>
+    <div style="height:12px"></div>
+    <div class="grid g2">
+      <div class="card">
+        <h2>Timestamps</h2>
+        <dl class="kv">
+          <dt>API (main.py)</dt><dd class="mono">${fmtTime(data.api_mtime)}</dd>
+          <dt>Dashboard (app.js)</dt><dd class="mono">${fmtTime(data.dashboard_mtime)}</dd>
+          <dt>Backup directory</dt><dd class="mono small">${esc(data.backup_dir)}</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <h2>How an update happens</h2>
+        <p class="small">${esc(data.update_method)}</p>
+        <ul class="small dim">
+          ${(data.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}
+        </ul>
+        <button class="btn" id="btn-reload-registry">Reload provider registry</button>
+      </div>
+    </div>`;
+
+  $("#btn-reload-registry").onclick = async () => {
+    try {
+      await api("/admin/api/registry/reload", { method: "POST" });
+      toast("registry reloaded");
     } catch (err) { toast(String(err.message), true); }
   };
 }
