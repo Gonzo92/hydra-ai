@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -106,8 +107,9 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
     val intro = !vm.hubIntroPlayed && animations
 
     LaunchedEffect(Unit) {
+        // The polling loop performs the first read; a second call here caused
+        // duplicate points in the sparkline history right after a restart.
         vm.startHostPolling()
-        if (vm.host == null) vm.loadHost()
         if (intro) {
             delay(700)
             vm.hubIntroPlayed = true
@@ -257,7 +259,7 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
                     StatTile(
                         label = "Kolejka",
                         value = host.queuedTasks,
-                        suffix = if (host.runningTasks > 0) " + ${host.runningTasks} trwa" else " czeka",
+                        suffix = " czeka · ${host.runningTasks} trwa",
                         index = 5,
                         play = intro,
                         animations = animations,
@@ -293,8 +295,9 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
                     )
                 }
                 Spacer(Modifier.height(10.dp))
+                val deviceName = deviceLabel(host.thisDevice.label)
                 Text(
-                    "To urządzenie: " + deviceLabel(host.thisDevice.label) +
+                    (if (deviceName == "to urządzenie") "To urządzenie" else "To urządzenie: $deviceName") +
                         " · ostatnie połączenie " + isoTime(host.thisDevice.lastSeen),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Obsidian.Dim,
@@ -321,7 +324,12 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
                 RingTile(
                     label = "Wolne miejsce",
                     fraction = freePercent?.toFloat(),
-                    text = phone?.freeGb?.let { fmt(it) + " GB" } ?: "—",
+                    text = freePercent?.let { "${Math.round(it * 100)}%" }
+                        ?: phone?.freeGb?.let { fmt(it) + " GB" } ?: "—",
+                    note = phone?.let { p ->
+                        if (p.freeGb != null && p.totalGb != null) fmt(p.freeGb) + " z " + fmt(p.totalGb) + " GB"
+                        else null
+                    },
                     danger = (freePercent ?: 1.0) < 0.10,
                     warn = (freePercent ?: 1.0) < 0.18,
                     index = 1,
@@ -395,24 +403,26 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
 
 @Composable
 private fun HubBackdrop(active: Boolean) {
-    // One scan sweep every 8 s. When the screen is not visible, or system
-    // animations are off, the phase freezes on a static frame.
-    var phase by remember { mutableStateOf(0f) }
+    // One scan sweep every 8 s, stepped at 15 fps. The dot grid is drawn once
+    // (it reads no state); the moving hairline is only translated on the
+    // graphics layer, so no canvas is redrawn per frame.
+    var phase by remember { mutableStateOf(0.35f) }
     LaunchedEffect(active) {
-        if (!active) return@LaunchedEffect
+        if (!active) {
+            phase = 0.35f
+            return@LaunchedEffect
+        }
         val start = withFrameNanos { it }
         while (isActive) {
             withFrameNanos { now ->
-                // 20 steps per second is enough for a slow sweep and keeps the
-                // redraw cheap: the dot grid below is not invalidated at all.
                 val raw = ((now - start) % 8_000_000_000L) / 8_000_000_000f
-                val stepped = kotlin.math.floor(raw * 20f) / 20f
+                val stepped = kotlin.math.floor(raw * 15f) / 15f
                 if (stepped != phase) phase = stepped
             }
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        // Static dot grid: no state reads, so it is drawn once.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val heightPx = constraints.maxHeight.toFloat()
         Canvas(Modifier.fillMaxSize()) {
             val step = 26.dp.toPx()
             val dot = 1.2.dp.toPx()
@@ -426,16 +436,13 @@ private fun HubBackdrop(active: Boolean) {
                 y += step
             }
         }
-        // Moving hairline only.
-        Canvas(Modifier.fillMaxSize()) {
-            val lineY = size.height * (if (active) phase else 0.35f)
-            drawLine(
-                color = Obsidian.Muted.copy(alpha = 0.11f),
-                start = Offset(0f, lineY),
-                end = Offset(size.width, lineY),
-                strokeWidth = 1.dp.toPx(),
-            )
-        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .graphicsLayer { translationY = heightPx * phase }
+                .background(Obsidian.Muted.copy(alpha = 0.11f))
+        )
     }
 }
 
@@ -635,6 +642,7 @@ private fun RingTile(
     index: Int,
     play: Boolean,
     animations: Boolean,
+    note: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val target = (fraction ?: 0f).coerceIn(0f, 1f)
@@ -694,6 +702,15 @@ private fun RingTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (note != null) {
+                Text(
+                    note,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Obsidian.Dim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

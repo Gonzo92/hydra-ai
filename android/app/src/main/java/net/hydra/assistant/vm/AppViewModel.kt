@@ -233,6 +233,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** True once the entry cascade played; it must not replay on every refresh. */
     var hubIntroPlayed by mutableStateOf(false)
     private var hostJob: Job? = null
+    private var hostInFlight = false
+    private var lastHostReadAt = 0L
 
     var selectedModel by mutableStateOf("hydra-auto")
         private set
@@ -428,14 +430,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ hub
 
     /** One read of the host snapshot. Keeps the previous payload on failure. */
-    fun loadHost() {
+    fun loadHost(force: Boolean = false) {
+        // Single flight: startup used to fire three parallel reads (resume,
+        // polling tick 0 and the Hub's own LaunchedEffect), which appended the
+        // same point to the sparkline history three times.
+        if (hostInFlight) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastHostReadAt < 5_000) return
+        hostInFlight = true
         viewModelScope.launch {
             hostLoading = true
             try {
                 val fresh = api.host()
                 host = fresh
                 hostError = null
-                hostUpdatedAt = System.currentTimeMillis()
+                hostUpdatedAt = now
+                lastHostReadAt = now
                 fresh.avgLatencyMs?.let { latencyHistory = (latencyHistory + it).takeLast(60) }
                 requestsHistory = (requestsHistory + fresh.requestsToday).takeLast(60)
             } catch (e: Exception) {
@@ -443,18 +453,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 hostError = describe(e)
             } finally {
                 hostLoading = false
+                hostInFlight = false
             }
         }
     }
 
-    /** Polling loop: host every 30 s, phone sensors at most every 60 s. */
+    /**
+     * Host every 30 s (60 samples = 30 minutes of history); phone sensors every
+     * 60 s, which is the slowest cadence the Hub is allowed to use.
+     */
     fun startHostPolling() {
         if (hostJob?.isActive == true) return
         hostJob = viewModelScope.launch {
             var tick = 0
             while (isActive) {
-                if (tick % 2 == 0) loadHost()
-                refreshPhoneStats()
+                loadHost(force = tick == 0)
+                if (tick % 2 == 0) refreshPhoneStats()
                 tick += 1
                 delay(30_000)
             }
@@ -474,7 +488,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshHub() {
         refreshPhoneStats()
-        loadHost()
+        loadHost(force = true)
     }
 
     fun refreshPhoneStats() {
