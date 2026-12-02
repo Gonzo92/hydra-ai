@@ -423,7 +423,8 @@ def _usage_or_estimate(data: dict, payload: dict) -> tuple[dict, str]:
 
 async def complete(payload: dict, alias: str, client_name: str, request_id: str,
                    only: str | None = None, priority: str = "normal",
-                   user_id: str | None = None) -> dict:
+                   user_id: str | None = None,
+                   prefer_fast: bool = False) -> dict:
     dkey = _dedupe_key(payload, alias, only)
     async with _dedupe_lock:
         hit = _dedupe.get(dkey)
