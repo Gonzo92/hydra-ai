@@ -99,6 +99,36 @@ Verified on the phone: dump created (55 KB), `schema_tables: 30`, all four scree
 from `/usr/share/nginx/html` (nginx serves the dashboard copy there, not `/opt/hydra`),
 panel 200 over LAN.
 
+## Hub endpoint on the device (2026-12-02, 21:36-21:48)
+
+Deployed the Hub backend to the phone snapshot (`2c33ebe` + earlier one-line fix),
+without a full resync:
+
+- `api/app/host_view.py` copied in; route `GET /assistant/api/host` appended to
+  `assistant.py` (import list patched too). Backups left as `*.bak-HHMM`.
+- Two compat fixes were needed on the older snapshot and are in the repo:
+  `request_log` has no `user_id`, `task_queue` has no `owner_id`/`cancelled`, and
+  `settings` has no `version`. `host_view` now falls back to hub-wide counters for
+  the first two and to `HYDRA_VERSION`/`dev` for the third.
+- Verified with the device cookie: `HTTP 200`,
+  `requests_today: 2`, `devices_total: 5`, `database ok`, `gateway ok, 1 model`.
+- `system` is still null (cpu/memory/disk/uptime): `HYDRA_HOST_PREFIX` defaults to
+  `/hostfs`, which does not exist inside PRoot. Setting it to `/` did **not** take
+  effect through `pocket.env` and was reverted; the APK fills phone sensors itself.
+
+Problems seen while deploying (all pre-existing, none fixed):
+
+- `sv` needs `SVDIR=$PREFIX/var/service`; `sv restart hydra` leaves the service in
+  "got TERM" for minutes and the process tree survives, so a restart needs
+  `sv down`, killing the PRoot process, then `sv up`.
+- The `postgres` runit service is `down` while a PostgreSQL started earlier keeps
+  running, and log/run for several services points at `/sv/<name>`, which is not
+  writable in PRoot, so those logs never open. PostgreSQL stopped once during this
+  work and had to be started with `pg_ctl`; until the service is fixed, nothing
+  restarts it.
+- The API answered 000 for about three minutes in that window (no database).
+  Recovered; `/healthz` and the Hub endpoint are 200 again.
+
 ## Still open
 
 - **AC13 / AC14**: clean window restarted 2026-12-02 20:45 after the reboot (`~/.hydra/ac-sampler.sh`,

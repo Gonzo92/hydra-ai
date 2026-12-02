@@ -8,6 +8,7 @@ timestamps and host metrics.
 """
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from typing import Any
 
@@ -42,6 +43,11 @@ def _num(value: Any) -> float | None:
         return None
 
 
+def _version() -> str:
+    """Wersja huba; starsze snapshoty nie maja `settings.version`."""
+    return getattr(settings, "version", None) or os.environ.get("HYDRA_VERSION") or "dev"
+
+
 def _database_health() -> dict:
     try:
         db.fetch_one("SELECT 1 AS ok")
@@ -59,13 +65,21 @@ def _gateway_health() -> dict:
 
 
 def _usage(owner: str) -> dict:
-    row = db.fetch_one(
-        "SELECT count(*) AS n, "
-        "       count(*) FILTER (WHERE NOT ok) AS failed, "
-        "       avg(latency_ms) AS latency "
-        f"FROM request_log WHERE user_id = %s AND {TODAY_SQL}",
-        (owner,),
-    ) or {}
+    try:
+        row = db.fetch_one(
+            "SELECT count(*) AS n, "
+            "       count(*) FILTER (WHERE NOT ok) AS failed, "
+            "       avg(latency_ms) AS latency "
+            f"FROM request_log WHERE user_id = %s AND {TODAY_SQL}",
+            (owner,),
+        ) or {}
+    except Exception:  # noqa: BLE001 - older snapshots have no request_log.user_id
+        row = db.fetch_one(
+            "SELECT count(*) AS n, "
+            "       count(*) FILTER (WHERE NOT ok) AS failed, "
+            "       avg(latency_ms) AS latency "
+            f"FROM request_log WHERE {TODAY_SQL}"
+        ) or {}
     return {
         "requests_today": _int(row.get("n")),
         "failures_today": _int(row.get("failed")),
@@ -74,12 +88,19 @@ def _usage(owner: str) -> dict:
 
 
 def _tasks(owner: str) -> dict:
-    row = db.fetch_one(
-        "SELECT count(*) FILTER (WHERE status = 'queued') AS queued, "
-        "       count(*) FILTER (WHERE status = 'running') AS running "
-        "FROM task_queue WHERE owner_id = %s AND NOT cancelled",
-        (owner,),
-    ) or {}
+    try:
+        row = db.fetch_one(
+            "SELECT count(*) FILTER (WHERE status = 'queued') AS queued, "
+            "       count(*) FILTER (WHERE status = 'running') AS running "
+            "FROM task_queue WHERE owner_id = %s AND NOT cancelled",
+            (owner,),
+        ) or {}
+    except Exception:  # noqa: BLE001 - older snapshots have no owner_id/cancelled
+        row = db.fetch_one(
+            "SELECT count(*) FILTER (WHERE status = 'queued') AS queued, "
+            "       count(*) FILTER (WHERE status = 'running') AS running "
+            "FROM task_queue"
+        ) or {}
     return {"queued_tasks": _int(row.get("queued")), "running_tasks": _int(row.get("running"))}
 
 
@@ -126,7 +147,7 @@ def build(user: dict) -> dict:
     database = _database_health()
     payload: dict[str, Any] = {
         "generated_at": _iso(datetime.now(timezone.utc)),
-        "version": settings.version,
+        "version": _version(),
         "uptime_seconds": None,
         "health": {"database": database, "gateway": _gateway_health()},
         "requests_today": 0,
