@@ -49,6 +49,7 @@ data class PhoneStats(
     val batteryTempC: Double?,
     val network: String,
     val freeGb: Double?,
+    val totalGb: Double?,
     val updatedAt: Long,
 )
 
@@ -224,6 +225,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var phone by mutableStateOf<PhoneStats?>(null)
         private set
+    /** In-memory history for the sparklines: one point per successful read (max 60). */
+    var latencyHistory by mutableStateOf<List<Double>>(emptyList())
+        private set
+    var requestsHistory by mutableStateOf<List<Int>>(emptyList())
+        private set
+    /** True once the entry cascade played; it must not replay on every refresh. */
+    var hubIntroPlayed by mutableStateOf(false)
     private var hostJob: Job? = null
 
     var selectedModel by mutableStateOf("hydra-auto")
@@ -424,9 +432,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             hostLoading = true
             try {
-                host = api.host()
+                val fresh = api.host()
+                host = fresh
                 hostError = null
                 hostUpdatedAt = System.currentTimeMillis()
+                fresh.avgLatencyMs?.let { latencyHistory = (latencyHistory + it).takeLast(60) }
+                requestsHistory = (requestsHistory + fresh.requestsToday).takeLast(60)
             } catch (e: Exception) {
                 // Keep the last good reading so the Hub can show it with its time.
                 hostError = describe(e)
@@ -492,12 +503,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val stat = android.os.StatFs(android.os.Environment.getDataDirectory().path)
             stat.availableBytes / 1024.0 / 1024.0 / 1024.0
         }.getOrNull()
+        val totalGb = runCatching {
+            val stat = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+            stat.totalBytes / 1024.0 / 1024.0 / 1024.0
+        }.getOrNull()
 
         phone = PhoneStats(
             batteryPercent = percent,
             batteryTempC = temp,
             network = network,
             freeGb = freeGb,
+            totalGb = totalGb,
             updatedAt = now,
         )
     }
