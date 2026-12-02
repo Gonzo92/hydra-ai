@@ -34,7 +34,7 @@ import net.hydra.assistant.Tab
 import net.hydra.assistant.ui.Obsidian
 
 @Composable
-fun HydraBottomBar(tab: Tab, onSelect: (Tab) -> Unit, onNewChat: () -> Unit) {
+fun HydraBottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
     Column {
         DividerLine()
         Row(
@@ -43,22 +43,11 @@ fun HydraBottomBar(tab: Tab, onSelect: (Tab) -> Unit, onNewChat: () -> Unit) {
                 .background(Obsidian.Bg)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            BarItem("Start", Icons.Outlined.Home, tab == Tab.HOME) { onSelect(Tab.HOME) }
-            BarItem("Czaty", Icons.Outlined.ChatBubbleOutline, tab == Tab.CHATS) { onSelect(Tab.CHATS) }
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(Obsidian.Text)
-                    .clickable { onNewChat() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Outlined.Add, contentDescription = "Nowa rozmowa", tint = Obsidian.Bg)
-            }
-            BarItem("Auto", Icons.Outlined.Bolt, tab == Tab.AUTOMATIONS) { onSelect(Tab.AUTOMATIONS) }
-            BarItem("Ustaw.", Icons.Outlined.Settings, tab == Tab.SETTINGS) { onSelect(Tab.SETTINGS) }
+            BarItem("Hub", Icons.Outlined.Home, tab == Tab.HOME) { onSelect(Tab.HOME) }
+            BarItem("Czat", Icons.Outlined.ChatBubbleOutline, tab == Tab.CHATS) { onSelect(Tab.CHATS) }
+            BarItem("Ustawienia", Icons.Outlined.Settings, tab == Tab.SETTINGS) { onSelect(Tab.SETTINGS) }
         }
     }
 }

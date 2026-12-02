@@ -39,7 +39,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
 
 @Composable
-fun SettingsScreen(vm: AppViewModel, onOpenAdmin: () -> Unit = {}) {
+fun SettingsScreen(
+    vm: AppViewModel,
+    onOpenAdmin: () -> Unit = {},
+    onOpenAutomations: () -> Unit = {},
+) {
     var server by remember { mutableStateOf(vm.serverUrl) }
     var pin by remember { mutableStateOf(vm.pin) }
     var insecure by remember { mutableStateOf(vm.insecure) }
@@ -92,6 +96,24 @@ fun SettingsScreen(vm: AppViewModel, onOpenAdmin: () -> Unit = {}) {
                         color = Obsidian.Muted,
                     )
                 }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        SectionLabel("Automatyzacje")
+        ObsidianPanel {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenAutomations() }
+                    .padding(vertical = 4.dp)
+            ) {
+                Text("Zadania i harmonogramy", style = MaterialTheme.typography.bodyLarge, color = Obsidian.Text)
+                Text(
+                    "Automatyzacje hosta, kolejka i historia uruchomień.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Obsidian.Muted,
+                )
             }
         }
 

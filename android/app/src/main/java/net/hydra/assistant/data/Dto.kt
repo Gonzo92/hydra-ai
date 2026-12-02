@@ -378,3 +378,56 @@ data class WidgetSnapshotDto(
     @SerialName("age_seconds") val ageSeconds: Long? = null,
     @SerialName("plk_calls") val plkCalls: Int = 0,
 )
+
+// --------------------------------------------------------------------- Hub
+
+@Serializable
+data class HostServiceDto(
+    val ok: Boolean = false,
+    val message: String? = null,
+    val version: String? = null,
+    val error: String? = null,
+    @SerialName("eligible_models") val eligibleModels: Int = 0,
+)
+
+@Serializable
+data class HostHealthDto(
+    val database: HostServiceDto = HostServiceDto(),
+    val gateway: HostServiceDto = HostServiceDto(),
+)
+
+@Serializable
+data class HostDeviceDto(
+    val id: String? = null,
+    val label: String? = null,
+    @SerialName("last_seen") val lastSeen: String? = null,
+)
+
+@Serializable
+data class HostSystemDto(
+    @SerialName("cpu_percent") val cpuPercent: Double? = null,
+    @SerialName("cpu_count") val cpuCount: Int? = null,
+    @SerialName("memory_percent") val memoryPercent: Double? = null,
+    @SerialName("memory_total_kb") val memoryTotalKb: Long? = null,
+    @SerialName("memory_used_kb") val memoryUsedKb: Long? = null,
+    @SerialName("disk_total_gb") val diskTotalGb: Double? = null,
+    @SerialName("disk_free_gb") val diskFreeGb: Double? = null,
+    @SerialName("disk_percent") val diskPercent: Double? = null,
+    @SerialName("temperature_c") val temperatureC: Double? = null,
+)
+
+@Serializable
+data class HostDto(
+    @SerialName("generated_at") val generatedAt: String? = null,
+    val version: String? = null,
+    @SerialName("uptime_seconds") val uptimeSeconds: Long? = null,
+    val health: HostHealthDto = HostHealthDto(),
+    @SerialName("requests_today") val requestsToday: Int = 0,
+    @SerialName("failures_today") val failuresToday: Int = 0,
+    @SerialName("avg_latency_ms") val avgLatencyMs: Double? = null,
+    @SerialName("queued_tasks") val queuedTasks: Int = 0,
+    @SerialName("running_tasks") val runningTasks: Int = 0,
+    @SerialName("devices_total") val devicesTotal: Int = 0,
+    @SerialName("this_device") val thisDevice: HostDeviceDto = HostDeviceDto(),
+    val system: HostSystemDto = HostSystemDto(),
+)

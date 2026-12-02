@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -23,6 +25,7 @@ import net.hydra.assistant.data.AutomationDto
 import net.hydra.assistant.data.AutomationProposalDto
 import net.hydra.assistant.data.AutomationRunDto
 import net.hydra.assistant.data.BootstrapDto
+import net.hydra.assistant.data.HostDto
 import net.hydra.assistant.data.BriefingDto
 import net.hydra.assistant.data.ConversationDetailDto
 import net.hydra.assistant.data.ConversationDto
@@ -39,6 +42,15 @@ import net.hydra.assistant.data.SseEvent
 import net.hydra.assistant.data.TaskCardDto
 
 enum class Phase { BOOTING, NO_SERVER, NEEDS_ONBOARDING, READY, ERROR }
+
+/** Local phone readings shown on the Hub; refreshed at most every 60 s. */
+data class PhoneStats(
+    val batteryPercent: Int?,
+    val batteryTempC: Double?,
+    val network: String,
+    val freeGb: Double?,
+    val updatedAt: Long,
+)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -199,6 +211,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var devices by mutableStateOf<DevicesDto?>(null)
         private set
+
+    // ---- Hub (centrum dowodzenia)
+    var host by mutableStateOf<HostDto?>(null)
+        private set
+    var hostLoading by mutableStateOf(false)
+        private set
+    var hostError by mutableStateOf<String?>(null)
+        private set
+    /** Local clock (epoch ms) of the last successful host read. */
+    var hostUpdatedAt by mutableStateOf<Long?>(null)
+        private set
+    var phone by mutableStateOf<PhoneStats?>(null)
+        private set
+    private var hostJob: Job? = null
 
     var selectedModel by mutableStateOf("hydra-auto")
         private set
@@ -389,6 +415,91 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 railway = null
             }
         }
+    }
+
+    // ------------------------------------------------------------------ hub
+
+    /** One read of the host snapshot. Keeps the previous payload on failure. */
+    fun loadHost() {
+        viewModelScope.launch {
+            hostLoading = true
+            try {
+                host = api.host()
+                hostError = null
+                hostUpdatedAt = System.currentTimeMillis()
+            } catch (e: Exception) {
+                // Keep the last good reading so the Hub can show it with its time.
+                hostError = describe(e)
+            } finally {
+                hostLoading = false
+            }
+        }
+    }
+
+    /** Polling loop: host every 30 s, phone sensors at most every 60 s. */
+    fun startHostPolling() {
+        if (hostJob?.isActive == true) return
+        hostJob = viewModelScope.launch {
+            var tick = 0
+            while (isActive) {
+                if (tick % 2 == 0) loadHost()
+                refreshPhoneStats()
+                tick += 1
+                delay(30_000)
+            }
+        }
+    }
+
+    fun stopHostPolling() {
+        hostJob?.cancel()
+        hostJob = null
+    }
+
+    /** Called when the app returns to the foreground. */
+    fun onForeground() {
+        refreshPhoneStats()
+        if (hasSession) loadHost()
+    }
+
+    fun refreshHub() {
+        refreshPhoneStats()
+        loadHost()
+    }
+
+    fun refreshPhoneStats() {
+        val ctx = getApplication<Application>()
+        val now = System.currentTimeMillis()
+        val battery = runCatching {
+            ctx.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
+        val level = battery?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val percent = if (level >= 0 && scale > 0) level * 100 / scale else null
+        val tenths = battery?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+            ?: Int.MIN_VALUE
+        val temp = if (tenths != Int.MIN_VALUE) tenths / 10.0 else null
+
+        val cm = ctx.getSystemService(Application.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        val network = when {
+            caps == null -> "brak"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "komórkowa"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "inne"
+        }
+        val freeGb = runCatching {
+            val stat = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+            stat.availableBytes / 1024.0 / 1024.0 / 1024.0
+        }.getOrNull()
+
+        phone = PhoneStats(
+            batteryPercent = percent,
+            batteryTempC = temp,
+            network = network,
+            freeGb = freeGb,
+            updatedAt = now,
+        )
     }
 
     // ------------------------------------------------------------------ conversations

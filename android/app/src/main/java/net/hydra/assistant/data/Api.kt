@@ -86,6 +86,9 @@ class Api(private val store: SecureStore) {
 
     suspend fun bootstrap(): BootstrapDto = getJson("/assistant/api/bootstrap")
 
+    /** Read-only host snapshot for the Hub screen (device credential is enough). */
+    suspend fun host(): HostDto = getJson("/assistant/api/host")
+
     suspend fun conversations(query: String = ""): List<ConversationDto> {
         val suffix = if (query.isBlank()) "" else "?q=${java.net.URLEncoder.encode(query, "UTF-8")}"
         return getJson<ConversationListDto>("/assistant/api/conversations$suffix").conversations

@@ -1,4 +1,4 @@
-package net.hydra.assistant.ui
+﻿package net.hydra.assistant.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -42,8 +43,22 @@ fun ChatListScreen(vm: AppViewModel, onOpenChat: (String) -> Unit) {
             .padding(horizontal = 18.dp),
     ) {
         Spacer(Modifier.height(24.dp))
-        Text("Rozmowy", style = MaterialTheme.typography.headlineSmall, color = Obsidian.Text)
-        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Rozmowy",
+                style = MaterialTheme.typography.headlineSmall,
+                color = Obsidian.Text,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { vm.newConversation { onOpenChat(it) } }) {
+                Icon(
+                    Icons.Outlined.Add,
+                    contentDescription = "Nowa rozmowa",
+                    tint = Obsidian.Muted,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         HydraField(
             value = query,
             onValueChange = {
@@ -55,7 +70,7 @@ fun ChatListScreen(vm: AppViewModel, onOpenChat: (String) -> Unit) {
         Spacer(Modifier.height(14.dp))
 
         if (vm.conversations.isEmpty()) {
-            EmptyState("Brak rozmów", "Nowa rozmowa pojawi się tutaj.")
+            EmptyState("Brak rozmĂłw", "Nowa rozmowa pojawi siÄ™ tutaj.")
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(vm.conversations, key = { it.id }) { conv ->
@@ -77,7 +92,7 @@ fun ChatListScreen(vm: AppViewModel, onOpenChat: (String) -> Unit) {
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 buildString {
-                                    conv.model?.let { append(it).append(" · ") }
+                                    conv.model?.let { append(it).append(" Â· ") }
                                     append("${conv.messageCount} wiad.")
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
@@ -88,7 +103,7 @@ fun ChatListScreen(vm: AppViewModel, onOpenChat: (String) -> Unit) {
                         IconButton(onClick = { toDelete = conv.id }) {
                             Icon(
                                 Icons.Outlined.DeleteOutline,
-                                contentDescription = "Usuń",
+                                contentDescription = "UsuĹ„",
                                 tint = Obsidian.Dim,
                             )
                         }
@@ -102,10 +117,10 @@ fun ChatListScreen(vm: AppViewModel, onOpenChat: (String) -> Unit) {
     if (toDelete != null) {
         AlertDialog(
             onDismissRequest = { toDelete = null },
-            title = { Text("Usunąć rozmowę?", color = Obsidian.Text) },
+            title = { Text("UsunÄ…Ä‡ rozmowÄ™?", color = Obsidian.Text) },
             text = {
                 Text(
-                    "Wiadomości znikną trwale. Pamięć profilu pozostanie bez zmian.",
+                    "WiadomoĹ›ci zniknÄ… trwale. PamiÄ™Ä‡ profilu pozostanie bez zmian.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Obsidian.Muted,
                 )
@@ -114,7 +129,7 @@ fun ChatListScreen(vm: AppViewModel, onOpenChat: (String) -> Unit) {
                 TextButton(onClick = {
                     toDelete?.let { vm.deleteConversation(it) }
                     toDelete = null
-                }) { Text("Usuń", color = Obsidian.Danger) }
+                }) { Text("UsuĹ„", color = Obsidian.Danger) }
             },
             dismissButton = {
                 TextButton(onClick = { toDelete = null }) { Text("Anuluj", color = Obsidian.Muted) }

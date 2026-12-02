@@ -224,7 +224,7 @@ fun ChatScreen(vm: AppViewModel, onBack: () -> Unit, onOpenVoice: () -> Unit = {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Asystent działa na Twoim Raspberry Pi. Pamięć i historia zostają lokalnie.",
+                    "Napisz pierwszą wiadomość. Rozmowa i pamięć zostają na Twoim hoście.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Obsidian.Dim,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,

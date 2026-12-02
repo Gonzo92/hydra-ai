@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Body, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 
-from . import auth, automations, devices, embeddings, media, notify, orchestrator, quota, reporting, sanitize, skills, stt, web
+from . import auth, automations, devices, embeddings, host_view, media, notify, orchestrator, quota, reporting, sanitize, skills, stt, web
 from .db import db
 
 router = APIRouter(prefix="/assistant/api", tags=["assistant"])
@@ -1451,6 +1451,17 @@ async def bootstrap(request: Request):
         "tools": sorted(TOOLS),
         "server_time": _now(),
     }
+
+
+@router.get("/host")
+async def host_status(request: Request):
+    """Read-only snapshot of the pocket host for the Hub screen.
+
+    Device credentials are enough: this never reaches under /admin/api and
+    never returns provider keys, tokens or other users' data.
+    """
+    user = auth.require_user(request)
+    return host_view.build(user)
 
 
 @router.get("/conversations")

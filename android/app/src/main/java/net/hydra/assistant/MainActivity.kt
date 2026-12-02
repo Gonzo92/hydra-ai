@@ -9,26 +9,40 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import net.hydra.assistant.ui.ChatListScreen
 import net.hydra.assistant.ui.AdminScreen
 import net.hydra.assistant.ui.AutomationsScreen
 import net.hydra.assistant.ui.ChatScreen
 import net.hydra.assistant.ui.ConnectScreen
-import net.hydra.assistant.ui.HomeScreen
+import net.hydra.assistant.ui.HubScreen
 import net.hydra.assistant.ui.HydraBottomBar
 import net.hydra.assistant.ui.HydraTheme
 import net.hydra.assistant.ui.Obsidian
@@ -83,11 +97,27 @@ private fun HydraRoot(
     var chatOpen by remember { mutableStateOf(false) }
     var adminOpen by remember { mutableStateOf(false) }
     var voiceOpen by remember { mutableStateOf(false) }
+    var automationsOpen by remember { mutableStateOf(false) }
+
+    // Refresh the Hub when the app comes back to the foreground (and on start).
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) vm.onForeground()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(vm.phase) {
+        if (vm.phase == Phase.READY) vm.startHostPolling() else vm.stopHostPolling()
+        onDispose { }
+    }
 
     // Native back gesture / system back: leave the chat first, then return to
     // Home, and only then let Android close the activity.
     BackHandler(enabled = voiceOpen) { voiceOpen = false }
     BackHandler(enabled = adminOpen) { adminOpen = false }
+    BackHandler(enabled = automationsOpen) { automationsOpen = false }
     BackHandler(enabled = chatOpen) { chatOpen = false }
     BackHandler(enabled = !chatOpen && tab != Tab.HOME) { tab = Tab.HOME }
 
@@ -99,6 +129,30 @@ private fun HydraRoot(
         Phase.READY -> {
             if (adminOpen) {
                 AdminScreen(vm = vm, onBack = { adminOpen = false })
+            } else if (automationsOpen) {
+                Scaffold(
+                    containerColor = Obsidian.Bg,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    topBar = {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(Obsidian.Bg)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable { automationsOpen = false }
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "← Wstecz",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = Obsidian.Muted,
+                            )
+                        }
+                    },
+                ) { pad ->
+                    Box(Modifier.padding(pad)) { AutomationsScreen(vm) }
+                }
             } else if (voiceOpen && vm.currentId != null) {
                 VoiceModeScreen(vm = vm, onClose = { voiceOpen = false })
             } else if (chatOpen && vm.currentId != null) {
@@ -113,24 +167,14 @@ private fun HydraRoot(
                         HydraBottomBar(
                             tab = tab,
                             onSelect = { tab = it },
-                            onNewChat = {
-                                vm.newConversation {
-                                    chatOpen = true
-                                }
-                            },
                         )
                     },
                 ) { pad ->
                     Box(Modifier.padding(pad)) {
                         when (tab) {
-                            Tab.HOME -> HomeScreen(
+                            Tab.HOME -> HubScreen(
                                 vm = vm,
-                                onOpenChat = { id ->
-                                    vm.openConversation(id)
-                                    chatOpen = true
-                                },
-                                onNewChat = { vm.newConversation { chatOpen = true } },
-                                onOpenChats = { tab = Tab.CHATS },
+                                onOpenChat = { tab = Tab.CHATS },
                             )
                             Tab.CHATS -> ChatListScreen(
                                 vm = vm,
@@ -140,7 +184,11 @@ private fun HydraRoot(
                                 },
                             )
                             Tab.AUTOMATIONS -> AutomationsScreen(vm)
-                            Tab.SETTINGS -> SettingsScreen(vm, onOpenAdmin = { adminOpen = true })
+                            Tab.SETTINGS -> SettingsScreen(
+                                vm,
+                                onOpenAdmin = { adminOpen = true },
+                                onOpenAutomations = { automationsOpen = true },
+                            )
                         }
                     }
                 }
