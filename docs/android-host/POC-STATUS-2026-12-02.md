@@ -66,16 +66,42 @@ Committed code: `52d5111` (pocket fixes below). Deployed to the device by hand.
    snapshot with only the one-line fix. A full resync needs a schema migration and a
    fresh `install.sh`, not a file copy.
 
+## Admin panel
+
+The dashboard is the master admin interface, served as a web page (PWA-installable) at
+`/` on every hub. It is the same UI for the Pi, the Dell and the phone; the Android app
+stays a client and does not carry admin controls.
+
+Four screens added on 2026-12-02:
+
+| Screen | What it does | Backing endpoint |
+| --- | --- | --- |
+| Devices & Pairing | paired devices with last-seen and revoke, one-time pairing code, invitation codes, registration switch | `/assistant/api/admin/devices`, `/assistant/api/devices/pair-code`, `/assistant/api/admin/enrollment` |
+| Users & Invites | profiles with enable/disable, create, delete | `/assistant/api/users` |
+| Backups | list dumps, create one on demand | `/admin/api/backups` (new, `api/app/admin_ops.py`) |
+| Updates | version, schema table count, code timestamps, update procedure | `/admin/api/updates` (new) |
+
+`admin_ops.py` depends only on `auth`, `db` and the database URL, so the same file mounts
+on the older pocket snapshot and on the current checkout. `install.sh` now installs
+`postgresql-client` in the container so `pg_dump` exists.
+
+Verified on the phone: dump created (55 KB), `schema_tables: 30`, all four screens served
+from `/usr/share/nginx/html` (nginx serves the dashboard copy there, not `/opt/hydra`),
+panel 200 over LAN.
+
 ## Still open
 
 - **AC10** (TLS pinning): needs the Android client against this host.
 - **AC12 / AC4**: reboot the phone and confirm that postgres and the hub come back on
   their own, and measure boot -> ready time. Not done: it restarts the user's phone, and
   after a reboot Termux only starts once the phone is unlocked.
-- **AC13 / AC14**: measurement started 2026-12-02 20:02 - `~/.hydra/ac-sampler.sh` writes
-  one line per minute for 8 h to `~/.hydra/reports/ac13-<date>.log` (health, postgres,
-  battery %, temperature, SoC temperature, hub pid). A one-off OpenBot routine reads it at
-  2026-12-03 04:10. Peak PSS at start: not recorded, the sampler stores the pid only.
+- **AC13 / AC14**: sampler restarted 2026-12-02 20:11 (`~/.hydra/ac-sampler.sh`, one line per
+  minute: health, postgres, battery %, temperature, total RSS of postgres+nginx+python+proot,
+  running peak in `<log>.peak`, hub pid). An OpenBot routine reads it at 2026-12-03 04:25.
+  RSS is a conservative stand-in for PSS: it counts shared pages per process.
+- **Supervisor**: `runsvdir` was not running while the services ran (orphaned `runsv`
+  kept hydra alive). Restarted with `service-daemon start`; postgres is now supervised too,
+  so it is restarted if it dies. `boot.sh` covers this after a reboot.
 - **AC16**: production `C:\AI\HYDRA` is not at the documented `2c33ebe` - HEAD is
   `b739592` with an untracked `tools/`. Untouched by this work, but the spec's assumption
   no longer holds.
