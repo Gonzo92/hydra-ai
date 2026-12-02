@@ -41,6 +41,12 @@ przez `adb push` lub `scp`; nie ma `git clone` na urządzeniu.
    `BOOT_COMPLETED`, więc autostart po restarcie po cichu nie zadziała
    (sprawdzenie: `dumpsys package com.termux.boot | grep notLaunched`).
    `install.sh` kopiuje skrypt startowy do `~/.termux/boot/hydra.sh` (tryb 700).
+   Na Samsungu (One UI) dodatkowo **przenieś Termux i Termux:Boot do kubełka
+   aktywnego**, inaczej system trzyma je w „rzadkich" i nie dostarcza
+   `BOOT_COMPLETED` (objaw: po restarcie nic nie wstaje, choć `notLaunched=false`):
+   `adb shell am set-standby-bucket com.termux.boot active` oraz
+   `adb shell cmd deviceidle whitelist +com.termux.boot` (to samo dla `com.termux`).
+   Sprawdzenie: `am get-standby-bucket com.termux.boot` musi dać `5`.
 4. Wyłącz **Auto Blocker**: Ustawienia → Zabezpieczenia i prywatność →
    Auto Blocker → wyłącz. Blokuje on ADB i instalację aplikacji spoza sklepu,
    więc bez tego kroku `adb push` i sideloading nie zadziałają.

@@ -53,8 +53,17 @@ Committed code: `52d5111` (pocket fixes below). Deployed to the device by hand.
 | AC7 assistant contract | bootstrap 200, conversation created, SSE message 200 with content `pocket`, conversation present in history, delete 200 |
 | AC8 pairing | `pair-code` 8 chars, onboarding `via:"pairing"` into profile `admin`, device id recorded, then `/admin/api/overview` 401 / 401 / 200 (no cookie / device / admin) |
 | Dashboard from LAN | `https://192.168.68.55:8443/` returns 200 |
+| AC4 boot -> ready | Termux:Boot fired at 20:44:33, ready stamp 20:44:56 -> **23 s** (limit 180 s) |
+| AC12 autostart | after a reboot and a manual unlock, postgres and the hub came up with no manual start; 23 s to ready; data intact (1 user, 4 devices) |
 
 ## Bugs found and fixed while verifying
+
+0. **The first reboot proved autostart was broken**: nothing came up. `Termux:Boot` was
+   installed and launched, but Samsung had it in the `RARE` standby bucket (40), so
+   `BOOT_COMPLETED` was never delivered. Fixed with `am set-standby-bucket
+   com.termux.boot active` plus the deviceidle whitelist; the second reboot then started
+   postgres and the hub on its own in 23 s. The runbook now carries this step.
+   `sshd` stays `normally down` on purpose - remote access is not opened by a reboot.
 
 1. **Chat was dead on the device**: `orchestrator.complete()` passed `prefer_fast` to
    `candidates_for()` but never accepted it as a parameter, so every
@@ -92,13 +101,12 @@ panel 200 over LAN.
 ## Still open
 
 - **AC10** (TLS pinning): needs the Android client against this host.
-- **AC12 / AC4**: reboot the phone and confirm that postgres and the hub come back on
-  their own, and measure boot -> ready time. Not done: it restarts the user's phone, and
-  after a reboot Termux only starts once the phone is unlocked.
-- **AC13 / AC14**: sampler restarted 2026-12-02 20:11 (`~/.hydra/ac-sampler.sh`, one line per
-  minute: health, postgres, battery %, temperature, total RSS of postgres+nginx+python+proot,
-  running peak in `<log>.peak`, hub pid). An OpenBot routine reads it at 2026-12-03 04:25.
-  RSS is a conservative stand-in for PSS: it counts shared pages per process.
+- **AC13 / AC14**: clean window restarted 2026-12-02 20:45 after the reboot (`~/.hydra/ac-sampler.sh`,
+  one line per minute: health, postgres, battery %, temperature, total RSS of
+  postgres+nginx+python+proot, running peak in `<log>.peak`, hub pid). The routine reads it at
+  2026-12-03 04:55. The 20:31-20:33 window was cut by the reboot and showed no fault
+  (http 200, postgres up, peak 150 MB). RSS is a conservative stand-in for PSS: it counts
+  shared pages per process.
 - **Supervisor**: `runsvdir` was not running while the services ran (orphaned `runsv`
   kept hydra alive). Restarted with `service-daemon start`; postgres is now supervised too,
   so it is restarted if it dies. `boot.sh` covers this after a reboot.
