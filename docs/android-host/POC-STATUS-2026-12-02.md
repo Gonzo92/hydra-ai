@@ -45,14 +45,35 @@ Committed code: `52d5111` (pocket fixes below). Deployed to the device by hand.
 | `termux-wake-lock` | works (Termux:API present) |
 | Battery | 100%, FULL, plugged USB, 26.3 °C |
 | Termux:Boot | opened once, `notLaunched=false`, `~/.termux/boot/hydra.sh` mode 700 |
+| AC3 imports | `psycopg, cryptography, argon2, fastapi, uvicorn` -> imports ok |
+| AC5 `/v1/models` | 200 on 127.0.0.1:8000 and via https://127.0.0.1:8443 |
+| AC6 `/v1/chat/completions` | 200, content `pocket`, provider pollinations, zero_cost true, 816 ms |
+| AC9 panel + SPA | `/` 200, `/app/` 200 |
+| AC11 exposure | from the LAN only 8443 answers; 5432 and 8000 refused |
+
+## Bugs found and fixed while verifying
+
+1. **Chat was dead on the device**: `orchestrator.complete()` passed `prefer_fast` to
+   `candidates_for()` but never accepted it as a parameter, so every
+   `/v1/chat/completions` and every assistant turn raised
+   `NameError: name 'prefer_fast' is not defined`. Fixed in the repo (`7327a6e`) and on
+   the device.
+2. The device snapshot is `2c33ebe` while the checkout is newer; copying a newer
+   `orchestrator.py` alone broke on `Provider.is_local`. The device now runs its own
+   snapshot with only the one-line fix. A full resync needs a schema migration and a
+   fresh `install.sh`, not a file copy.
 
 ## Still open
 
+- **AC7 / AC8** (assistant contract, pairing code): not re-verified today; the 2026-11-27
+  device cookie and pairing artefacts exist but are not evidence for the current process.
+- **AC10** (TLS pinning): needs the Android client against this host.
 - **AC12 / AC4**: reboot the phone and confirm that postgres and the hub come back on
-  their own, and measure boot→ready time. Not done yet: it restarts the user's phone.
+  their own, and measure boot -> ready time. Not done: it restarts the user's phone, and
+  after a reboot Termux only starts once the phone is unlocked.
 - **AC13 / AC14**: Doze and battery measurements over hours, not minutes.
-- The device repo copy is the 2026-11-27 snapshot (`2c33ebe`); the fixes above were
-  applied to it by hand. A fresh `install.sh` run from the current checkout would
-  resync the code copy.
+- **AC16**: production `C:\AI\HYDRA` is not at the documented `2c33ebe` - HEAD is
+  `b739592` with an untracked `tools/`. Untouched by this work, but the spec's assumption
+  no longer holds.
 - Data: 1 user (admin), 0 conversations, 0 messages. The 2026-11-27 test profiles were
   cleaned up.
