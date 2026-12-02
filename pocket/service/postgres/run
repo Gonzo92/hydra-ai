@@ -1,0 +1,16 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# HYDRA Pocket: PostgreSQL under runit (termux-services), Termux app user only.
+# The data directory lives in ~/.hydra/pgdata (see POC-RUNBOOK section 4).
+# runit restarts this script on exit, so a missing database backs off instead
+# of spinning in a tight loop.
+PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+TERMUX_HOME="${HOME:-/data/data/com.termux/files/home}"
+DATADIR="$TERMUX_HOME/.hydra/pgdata"
+
+if [ ! -f "$DATADIR/PG_VERSION" ]; then
+    echo "postgres: no database at $DATADIR; run initdb first (runbook 4.1)" >&2
+    sleep 60
+    exit 1
+fi
+
+exec postgres -D "$DATADIR" -k "$PREFIX/tmp" 2>&1

@@ -47,9 +47,11 @@ start_supervisor() {
     supervisor_running
 }
 
-if ! "$TERMUX_PREFIX/bin/sv" up "$PROOT_NAME" >/dev/null 2>&1; then
+if ! "$TERMUX_PREFIX/bin/sv" up postgres >/dev/null 2>&1; then
     start_supervisor || echo "no runsvdir supervisor for $SVDIR"
 fi
 
+# PostgreSQL first: the API needs a database to answer /health.
+"$TERMUX_PREFIX/bin/sv" up postgres || echo "sv up postgres failed; see the service log"
 "$TERMUX_PREFIX/bin/sv" up "$PROOT_NAME" || echo "sv up $PROOT_NAME failed; see the service log"
 echo "boot.sh finished"

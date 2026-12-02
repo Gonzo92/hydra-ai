@@ -113,12 +113,18 @@ async def health():
     except Exception as exc:  # noqa: BLE001
         checks["database"] = {"ok": False, "error": str(exc)[:200]}
 
-    try:
-        async with httpx.AsyncClient(timeout=5) as c:
-            r = await c.get(f"{settings.litellm_url}/health/liveliness")
-        checks["litellm"] = {"ok": r.status_code == 200, "status": r.status_code}
-    except Exception as exc:  # noqa: BLE001
-        checks["litellm"] = {"ok": False, "error": str(exc)[:200]}
+    # LiteLLM is only part of this deployment when EXECUTION=litellm. The pocket
+    # install runs the gateway directly, so probing a host that does not exist
+    # there reported a permanent false failure.
+    if orchestrator.EXECUTION == "litellm":
+        try:
+            async with httpx.AsyncClient(timeout=5) as c:
+                r = await c.get(f"{settings.litellm_url}/health/liveliness")
+            checks["litellm"] = {"ok": r.status_code == 200, "status": r.status_code}
+        except Exception as exc:  # noqa: BLE001
+            checks["litellm"] = {"ok": False, "error": str(exc)[:200]}
+    else:
+        checks["litellm"] = {"ok": True, "skipped": f"execution={orchestrator.EXECUTION}"}
 
     candidates, _ = orchestrator.candidates_for("auto")
     checks["gateway"] = {"ok": bool(candidates), "eligible_models": len(candidates)}

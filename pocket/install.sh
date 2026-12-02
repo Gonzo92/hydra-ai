@@ -21,6 +21,7 @@ SECRETS_DIR="${HYDRA_SECRETS_DIR:-$TERMUX_HOME/.hydra}"
 LOG_DIR="${HYDRA_LOG_DIR:-$SECRETS_DIR/logs}"
 ENV_FILE="$SECRETS_DIR/pocket.env"
 SERVICE_DIR="$TERMUX_PREFIX/var/service/$PROOT_NAME"
+POSTGRES_SERVICE_DIR="$TERMUX_PREFIX/var/service/postgres"
 PROOT_HYDRA_ROOT="/opt/hydra"
 PROOT_VENV="/opt/hydra-venv"
 
@@ -168,7 +169,8 @@ rsync -a --delete \
     --exclude 'data/' \
     "$HYDRA_SRC/" "$ROOTFS$PROOT_HYDRA_ROOT/"
 
-chmod +x "$HYDRA_SRC"/pocket/*.sh "$HYDRA_SRC/pocket/service/run" 2>/dev/null || true
+chmod +x "$HYDRA_SRC"/pocket/*.sh "$HYDRA_SRC/pocket/service/run" \
+    "$HYDRA_SRC/pocket/service/postgres/run" 2>/dev/null || true
 
 # Mount points for the two paths the runit service binds: the env file and the
 # logs directory only. The PostgreSQL data directory stays outside the
@@ -266,15 +268,23 @@ ln -sfn ../sites-available/pocket.conf "$SITES_ENABLED/pocket.conf"
 rm -f "$SITES_ENABLED/default"
 
 # --------------------------------------------------------------------------
-# 7. runit service entry for termux-services.
-#    The 'down' file keeps it off until PostgreSQL is initialised (runbook
-#    section 4); without it a shell start could loop on a missing database.
+# 7. runit service entries for termux-services: the hub and PostgreSQL.
+#    The 'down' file keeps a service off until PostgreSQL is initialised
+#    (runbook section 4). When the data directory already exists - a re-run on
+#    an installed device - both services are enabled so that a reboot comes
+#    back up without a manual start (AC12).
 # --------------------------------------------------------------------------
-log "installing runit service '$PROOT_NAME' (disabled until initdb)"
-mkdir -p "$SERVICE_DIR"
+log "installing runit services (hub, postgres)"
+mkdir -p "$SERVICE_DIR" "$POSTGRES_SERVICE_DIR"
 ln -sfn "$HYDRA_SRC/pocket/service/run" "$SERVICE_DIR/run"
-chmod +x "$HYDRA_SRC/pocket/service/run"
-touch "$SERVICE_DIR/down"
+ln -sfn "$HYDRA_SRC/pocket/service/postgres/run" "$POSTGRES_SERVICE_DIR/run"
+chmod +x "$HYDRA_SRC/pocket/service/run" "$HYDRA_SRC/pocket/service/postgres/run"
+if [ -f "$SECRETS_DIR/pgdata/PG_VERSION" ]; then
+    log "PostgreSQL data found: enabling both services for autostart"
+    rm -f "$SERVICE_DIR/down" "$POSTGRES_SERVICE_DIR/down"
+else
+    touch "$SERVICE_DIR/down" "$POSTGRES_SERVICE_DIR/down"
+fi
 
 # Termux:Boot only sees scripts that sit in ~/.termux/boot with mode 700. The
 # app itself must be opened once after installation, otherwise Android keeps it
@@ -298,7 +308,8 @@ cat <<EOF
 Next steps (details in docs/android-host/POC-RUNBOOK.md):
   1. Initialise PostgreSQL (once):  initdb + tuning + role/database.
   2. Check the schema:              bash pocket/schema-check.sh
-  3. Enable the service:            rm $SERVICE_DIR/down && sv up $PROOT_NAME
+  3. Re-run this installer after initdb (it enables both services), or:
+     rm $POSTGRES_SERVICE_DIR/down $SERVICE_DIR/down && sv up postgres && sv up $PROOT_NAME
   4. Verify:                        bash pocket/healthcheck.sh
   5. Backend tests (AC15):          proot-distro login $PROOT_NAME -- bash -lc 'cd /opt/hydra/api && /opt/hydra-venv/bin/python -m pytest tests -q -rs'
   6. Export the TLS certificate for client pinning (runbook step 8).
