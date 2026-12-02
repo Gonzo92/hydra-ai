@@ -480,9 +480,21 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8443/healthz
 
 Oczekiwane: błąd certyfikatu (curl exit 60, `SSL certificate problem:
 self-signed certificate`), a nie 200. `curl -k` daje 200 — to dowód, że
-certyfikat nie jest publicznie zaufany. Klient Android bez pinu i bez
-`insecure` musi odmówić połączenia; sprawdź to w aplikacji i zapisz wynik.
-Test pinu w samej aplikacji wymaga urządzenia (poza `curl`).
+certyfikat nie jest publicznie zaufany.
+
+Test w aplikacji (wykonany 2026-12-02 na S24 Ultra, klient 0.1.12):
+
+1. Ustawienia → POŁĄCZENIE: adres `https://127.0.0.1:8443`, odcisk SHA-256
+   certyfikatu, przełącznik „Bez weryfikacji TLS" **wyłączony**.
+2. „Zapisz i połącz ponownie" → onboarding pokazuje `Połączono`,
+   `HYDRA API v2 · hydra`, `TLS: przypięty odcisk`. Profil wchodzi kodem
+   parowania z sekcji 9.
+3. Negatyw: zmień **jeden** znak odcisku i zapisz. Aplikacja traci sesję —
+   profil wraca do `—`, a po restarcie procesu nie ma połączenia. Przywróć
+   właściwy odcisk i zapisz; profil `admin` wraca.
+
+Bez pinu i bez „insecure" aplikacja nie łączy się wcale, więc samo
+`checked=false` na przełączniku to za mało — dowodem jest krok 3.
 
 ### AC11 — brak ekspozycji portów
 

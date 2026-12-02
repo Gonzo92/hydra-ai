@@ -55,6 +55,7 @@ Committed code: `52d5111` (pocket fixes below). Deployed to the device by hand.
 | Dashboard from LAN | `https://192.168.68.55:8443/` returns 200 |
 | AC4 boot -> ready | Termux:Boot fired at 20:44:33, ready stamp 20:44:56 -> **23 s** (limit 180 s) |
 | AC12 autostart | after a reboot and a manual unlock, postgres and the hub came up with no manual start; 23 s to ready; data intact (1 user, 4 devices) |
+| AC10 TLS pinning | app 0.1.12, base `https://127.0.0.1:8443`, pin `AE:6A:…:A4` (`CN=hydra-pocket`, valid until 2029-03-01): onboarding reports `Połączono` + `TLS: przypięty odcisk`, profile `admin` reached by pairing code, device `okhttp/4.12.0` on the hub. Wrong pin (one hex digit changed) drops the session and the profile falls back to `—`; restoring the pin brings it back |
 
 ## Bugs found and fixed while verifying
 
@@ -100,7 +101,6 @@ panel 200 over LAN.
 
 ## Still open
 
-- **AC10** (TLS pinning): needs the Android client against this host.
 - **AC13 / AC14**: clean window restarted 2026-12-02 20:45 after the reboot (`~/.hydra/ac-sampler.sh`,
   one line per minute: health, postgres, battery %, temperature, total RSS of
   postgres+nginx+python+proot, running peak in `<log>.peak`, hub pid). The routine reads it at
