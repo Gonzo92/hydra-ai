@@ -1,4 +1,4 @@
-﻿package net.hydra.assistant.ui
+package net.hydra.assistant.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +70,7 @@ fun ChatListScreen(vm: AppViewModel, onOpenChat: (String) -> Unit) {
         Spacer(Modifier.height(14.dp))
 
         if (vm.conversations.isEmpty()) {
-            EmptyState("Brak rozmĂłw", "Nowa rozmowa pojawi siÄ™ tutaj.")
+            EmptyState("Brak rozmów", "Nowa rozmowa pojawi się tutaj.")
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(vm.conversations, key = { it.id }) { conv ->
@@ -92,7 +92,7 @@ fun ChatListScreen(vm: AppViewModel, onOpenChat: (String) -> Unit) {
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 buildString {
-                                    conv.model?.let { append(it).append(" Â· ") }
+                                    conv.model?.let { append(it).append(" · ") }
                                     append("${conv.messageCount} wiad.")
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
@@ -103,7 +103,7 @@ fun ChatListScreen(vm: AppViewModel, onOpenChat: (String) -> Unit) {
                         IconButton(onClick = { toDelete = conv.id }) {
                             Icon(
                                 Icons.Outlined.DeleteOutline,
-                                contentDescription = "UsuĹ„",
+                                contentDescription = "Usuń",
                                 tint = Obsidian.Dim,
                             )
                         }
@@ -117,10 +117,10 @@ fun ChatListScreen(vm: AppViewModel, onOpenChat: (String) -> Unit) {
     if (toDelete != null) {
         AlertDialog(
             onDismissRequest = { toDelete = null },
-            title = { Text("UsunÄ…Ä‡ rozmowÄ™?", color = Obsidian.Text) },
+            title = { Text("Usunąć rozmowę?", color = Obsidian.Text) },
             text = {
                 Text(
-                    "WiadomoĹ›ci zniknÄ… trwale. PamiÄ™Ä‡ profilu pozostanie bez zmian.",
+                    "Wiadomości znikną trwale. Pamięć profilu pozostanie bez zmian.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Obsidian.Muted,
                 )
@@ -129,7 +129,7 @@ fun ChatListScreen(vm: AppViewModel, onOpenChat: (String) -> Unit) {
                 TextButton(onClick = {
                     toDelete?.let { vm.deleteConversation(it) }
                     toDelete = null
-                }) { Text("UsuĹ„", color = Obsidian.Danger) }
+                }) { Text("Usuń", color = Obsidian.Danger) }
             },
             dismissButton = {
                 TextButton(onClick = { toDelete = null }) { Text("Anuluj", color = Obsidian.Muted) }

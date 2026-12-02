@@ -1,4 +1,4 @@
-﻿package net.hydra.assistant.ui
+package net.hydra.assistant.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,7 +43,7 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
     val phone = vm.phone
     val offline = vm.hostError != null
     val overall = when {
-        host == null && vm.hostLoading -> "ĹÄ…czenie"
+        host == null && vm.hostLoading -> "Łączenie"
         host == null && offline -> "Offline"
         host == null -> "Brak danych"
         !host.health.database.ok || !host.health.gateway.ok -> "Degraded"
@@ -52,7 +52,7 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
     val overallColor = when (overall) {
         "OK" -> Obsidian.Ok
         "Degraded" -> Color(0xFFE8C77F)
-        "ĹÄ…czenie" -> Obsidian.Muted
+        "Łączenie" -> Obsidian.Muted
         else -> Obsidian.Danger
     }
 
@@ -86,7 +86,7 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
             Column(horizontalAlignment = Alignment.End) {
                 Text(overall, style = MaterialTheme.typography.titleMedium, color = overallColor)
                 Text(
-                    "v" + (host?.version ?: "â€”"),
+                    "v" + (host?.version ?: "—"),
                     style = MaterialTheme.typography.labelSmall,
                     color = Obsidian.Dim,
                 )
@@ -96,7 +96,7 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         Text(
             "Odczyt: " + (vm.hostUpdatedAt?.let { clock(it) } ?: "brak") +
-                " Â· uptime " + uptime(host?.uptimeSeconds),
+                " · uptime " + uptime(host?.uptimeSeconds),
             style = MaterialTheme.typography.bodyMedium,
             color = Obsidian.Dim,
         )
@@ -110,12 +110,12 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
                     .padding(horizontal = 14.dp, vertical = 12.dp),
             ) {
                 Column {
-                    Text("Brak poĹ‚Ä…czenia", style = MaterialTheme.typography.titleMedium, color = Obsidian.Danger)
+                    Text("Brak połączenia", style = MaterialTheme.typography.titleMedium, color = Obsidian.Danger)
                     Spacer(Modifier.height(2.dp))
                     Text(
                         if (host != null && vm.hostUpdatedAt != null)
-                            "Ostatni udany odczyt: ${clock(vm.hostUpdatedAt!!)}. PokazujÄ™ dane z tego odczytu."
-                        else "Nie udaĹ‚o siÄ™ odczytaÄ‡ stanu hosta. SprĂłbuj odĹ›wieĹĽyÄ‡.",
+                            "Ostatni udany odczyt: ${clock(vm.hostUpdatedAt!!)}. Pokazuję dane z tego odczytu."
+                        else "Nie udało się odczytać stanu hosta. Spróbuj odświeżyć.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Obsidian.Muted,
                     )
@@ -132,17 +132,17 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
                     strokeWidth = 2.dp,
                 )
                 Spacer(Modifier.width(10.dp))
-                Text("Pobieram status hostaâ€¦", style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted)
+                Text("Pobieram status hosta…", style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted)
             }
         } else {
             Spacer(Modifier.height(18.dp))
-            SectionLabel("UsĹ‚ugi")
+            SectionLabel("Usługi")
             ObsidianPanel {
                 Column {
                     KeyValueRow(
                         "Baza",
-                        if (host.health.database.ok) "OK Â· " + (host.health.database.version ?: "PostgreSQL")
-                        else "BĹ‚Ä…d: " + (host.health.database.message ?: "brak odpowiedzi"),
+                        if (host.health.database.ok) "OK · " + (host.health.database.version ?: "PostgreSQL")
+                        else "Błąd: " + (host.health.database.message ?: "brak odpowiedzi"),
                     )
                     Spacer(Modifier.height(8.dp))
                     KeyValueRow(
@@ -155,33 +155,33 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
             }
 
             Spacer(Modifier.height(18.dp))
-            SectionLabel("ZuĹĽycie")
+            SectionLabel("Zużycie")
             ObsidianPanel {
                 Column {
-                    KeyValueRow("Zapytania dziĹ›", "${host.requestsToday}${cap(vm)}")
+                    KeyValueRow("Zapytania dziś", "${host.requestsToday}${cap(vm)}")
                     Spacer(Modifier.height(8.dp))
-                    KeyValueRow("BĹ‚Ä™dy dziĹ›", "${host.failuresToday}")
+                    KeyValueRow("Błędy dziś", "${host.failuresToday}")
                     Spacer(Modifier.height(8.dp))
                     KeyValueRow(
-                        "Ĺšrednia latencja",
-                        host.avgLatencyMs?.let { "${it.toInt()} ms" } ?: "â€”",
+                        "Średnia latencja",
+                        host.avgLatencyMs?.let { "${it.toInt()} ms" } ?: "—",
                     )
                     Spacer(Modifier.height(8.dp))
-                    KeyValueRow("Koszt", "0 zĹ‚")
+                    KeyValueRow("Koszt", "0 zł")
                     Spacer(Modifier.height(8.dp))
-                    KeyValueRow("Kolejka", "${host.queuedTasks} czeka Â· ${host.runningTasks} trwa")
+                    KeyValueRow("Kolejka", "${host.queuedTasks} czeka · ${host.runningTasks} trwa")
                 }
             }
 
             Spacer(Modifier.height(18.dp))
-            SectionLabel("UrzÄ…dzenia")
+            SectionLabel("Urządzenia")
             ObsidianPanel {
                 Column {
                     KeyValueRow("Sparowane", "${host.devicesTotal}")
                     Spacer(Modifier.height(8.dp))
-                    KeyValueRow("To urzÄ…dzenie", host.thisDevice.label ?: "to urzÄ…dzenie")
+                    KeyValueRow("To urządzenie", host.thisDevice.label ?: "to urządzenie")
                     Spacer(Modifier.height(8.dp))
-                    KeyValueRow("Ostatnie poĹ‚Ä…czenie", isoTime(host.thisDevice.lastSeen))
+                    KeyValueRow("Ostatnie połączenie", isoTime(host.thisDevice.lastSeen))
                 }
             }
         }
@@ -190,13 +190,13 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
         SectionLabel("Telefon")
         ObsidianPanel {
             Column {
-                KeyValueRow("Bateria", phone?.batteryPercent?.let { "$it%" } ?: "â€”")
+                KeyValueRow("Bateria", phone?.batteryPercent?.let { "$it%" } ?: "—")
                 Spacer(Modifier.height(8.dp))
-                KeyValueRow("Temperatura baterii", phone?.batteryTempC?.let { fmt(it) + " Â°C" } ?: "â€”")
+                KeyValueRow("Temperatura baterii", phone?.batteryTempC?.let { fmt(it) + " °C" } ?: "—")
                 Spacer(Modifier.height(8.dp))
-                KeyValueRow("SieÄ‡", phone?.network ?: "â€”")
+                KeyValueRow("Sieć", phone?.network ?: "—")
                 Spacer(Modifier.height(8.dp))
-                KeyValueRow("Wolne miejsce", phone?.freeGb?.let { fmt(it) + " GB" } ?: "â€”")
+                KeyValueRow("Wolne miejsce", phone?.freeGb?.let { fmt(it) + " GB" } ?: "—")
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "Odczyt telefonu: " + (phone?.updatedAt?.let { clock(it) } ?: "brak"),
@@ -208,7 +208,7 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
 
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HubAction("OdĹ›wieĹĽ", Modifier.weight(1f)) { vm.refreshHub() }
+            HubAction("Odśwież", Modifier.weight(1f)) { vm.refreshHub() }
             HubAction("Czat", Modifier.weight(1f)) { onOpenChat() }
         }
 
@@ -220,8 +220,8 @@ fun HubScreen(vm: AppViewModel, onOpenChat: () -> Unit) {
             if (problems.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "BĹ‚Ä…d czÄ™Ĺ›ciowy: " + problems.joinToString(", ") +
-                        ". PozostaĹ‚e bloki pokazujÄ… dane, ktĂłre host zwrĂłciĹ‚.",
+                    "Błąd częściowy: " + problems.joinToString(", ") +
+                        ". Pozostałe bloki pokazują dane, które host zwrócił.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFE8C77F),
                 )
@@ -262,7 +262,7 @@ private fun clock(epochMs: Long): String =
         .format(DateTimeFormatter.ofPattern("HH:mm:ss"))
 
 private fun uptime(seconds: Long?): String {
-    if (seconds == null || seconds <= 0) return "â€”"
+    if (seconds == null || seconds <= 0) return "—"
     val days = seconds / 86400
     val hours = (seconds % 86400) / 3600
     val minutes = (seconds % 3600) / 60
@@ -274,7 +274,7 @@ private fun uptime(seconds: Long?): String {
 }
 
 private fun isoTime(iso: String?): String {
-    if (iso.isNullOrBlank()) return "â€”"
+    if (iso.isNullOrBlank()) return "—"
     return runCatching {
         OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault())
             .format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))
