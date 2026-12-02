@@ -50,6 +50,9 @@ Committed code: `52d5111` (pocket fixes below). Deployed to the device by hand.
 | AC6 `/v1/chat/completions` | 200, content `pocket`, provider pollinations, zero_cost true, 816 ms |
 | AC9 panel + SPA | `/` 200, `/app/` 200 |
 | AC11 exposure | from the LAN only 8443 answers; 5432 and 8000 refused |
+| AC7 assistant contract | bootstrap 200, conversation created, SSE message 200 with content `pocket`, conversation present in history, delete 200 |
+| AC8 pairing | `pair-code` 8 chars, onboarding `via:"pairing"` into profile `admin`, device id recorded, then `/admin/api/overview` 401 / 401 / 200 (no cookie / device / admin) |
+| Dashboard from LAN | `https://192.168.68.55:8443/` returns 200 |
 
 ## Bugs found and fixed while verifying
 
@@ -65,13 +68,14 @@ Committed code: `52d5111` (pocket fixes below). Deployed to the device by hand.
 
 ## Still open
 
-- **AC7 / AC8** (assistant contract, pairing code): not re-verified today; the 2026-11-27
-  device cookie and pairing artefacts exist but are not evidence for the current process.
 - **AC10** (TLS pinning): needs the Android client against this host.
 - **AC12 / AC4**: reboot the phone and confirm that postgres and the hub come back on
   their own, and measure boot -> ready time. Not done: it restarts the user's phone, and
   after a reboot Termux only starts once the phone is unlocked.
-- **AC13 / AC14**: Doze and battery measurements over hours, not minutes.
+- **AC13 / AC14**: measurement started 2026-12-02 20:02 - `~/.hydra/ac-sampler.sh` writes
+  one line per minute for 8 h to `~/.hydra/reports/ac13-<date>.log` (health, postgres,
+  battery %, temperature, SoC temperature, hub pid). A one-off OpenBot routine reads it at
+  2026-12-03 04:10. Peak PSS at start: not recorded, the sampler stores the pid only.
 - **AC16**: production `C:\AI\HYDRA` is not at the documented `2c33ebe` - HEAD is
   `b739592` with an untracked `tools/`. Untouched by this work, but the spec's assumption
   no longer holds.
