@@ -1,0 +1,301 @@
+<div align="center">
+
+# HYDRA
+
+**A self-hosted AI hub on hardware you already own.**
+
+One OpenAI-compatible gateway, free-tier models only, and your phone as the remote.
+
+[![Status](https://img.shields.io/badge/status-developer%20preview-orange)](#status)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](api/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi&logoColor=white)](api/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%7C%2018-4169E1?logo=postgresql&logoColor=white)](docker-compose.yml)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](android/)
+[![Platforms](https://img.shields.io/badge/host-Linux%20%7C%20Android-2ea44f)](#architecture)
+[![Zero cost](https://img.shields.io/badge/inference%20budget-0%20PLN-black)](#the-zero-cost-rule)
+
+<img src="docs/img/hosts-and-providers.svg" alt="Any host, any free provider: a Raspberry Pi, an Android phone and a laptop run the same HYDRA gateway, which talks to free cloud providers or to your own local model" width="900" />
+
+<img src="docs/img/hub.png" alt="HYDRA command center on Android" width="280" />
+
+</div>
+
+---
+
+## What is HYDRA?
+
+HYDRA turns a small always-on computer into a private AI assistant. It runs the
+server, the database and a model gateway on a Raspberry Pi, a home server, or
+even an Android phone through Termux. Your phone, tablet or browser becomes the
+client: chat, voice, tasks and a live command center.
+
+It is not a thin wrapper around one vendor. HYDRA keeps a registry of free
+model providers, verifies that their pricing is really zero, routes each
+request to the best healthy one, and fails closed when nothing free is left.
+Point it at a local model on your own hardware and that machine joins the same
+list, with no key and no quota.
+Every key stays on your hardware. No cloud account for the core, no per-token
+bill, no vendor lock-in.
+
+## Why it exists
+
+- **Your hardware, your data.** Conversations, keys and usage live in your own
+  PostgreSQL, not in someone else's dashboard.
+- **Zero-cost by design.** A hard policy refuses paid models, trial credits and
+  unknown pricing. The runtime inference budget is exactly 0.
+- **One endpoint for everything.** Any OpenAI-compatible client (OpenCode, a
+  script, n8n, the bundled app) talks to `POST /v1/chat/completions`.
+- **Portable host.** The same backend runs in Docker on Linux (a Pi, a laptop or a
+  PC) and in Termux on Android. Only the startup layer differs, not the code.
+
+## Who it is for
+
+- People who want a private AI assistant without a subscription.
+- Tinkerers with a spare Raspberry Pi, mini PC or old flagship phone.
+- Developers who want one local gateway in front of several free providers.
+- Anyone who prefers a readable, hackable stack over a managed black box.
+
+## Features
+
+| Area | What you get |
+| --- | --- |
+| **Gateway** | OpenAI-compatible `/v1`, streaming, model aliases (`hydra-auto`, `hydra-code`, `hydra-reasoning`, `hydra-fast`, `hydra-long-context`, `hydra-vision`) |
+| **Routing** | Health checks, per-provider cooldowns, error-streak ordering, automatic failover |
+| **Local models** | Optional Ollama, LM Studio or llama.cpp endpoint on your own hardware or LAN; no key, no quota |
+| **Zero-cost policy** | Only `FREE_VERIFIED` providers with proven zero pricing; unknown plan or overage fails closed |
+| **Assistant** | Conversations, Markdown, history, background tasks, memory, skills, automations |
+| **From the chat** | Schedules, reminders, page watch, news digests, background research, approved n8n workflows |
+| **Voice & media** | Speech-to-text, voice replies, image upload, push notifications |
+| **Multi-user** | Invite codes, paired devices, per-user profiles, roles |
+| **Command center** | Live host snapshot in the app: services, queue, usage, latency, phone battery and storage |
+| **Admin panel** | Providers, models, quotas, requests, queue, system health, settings, enrollment, devices |
+| **PWA + Android** | Installable web app and a native Kotlin/Compose client |
+| **Languages** | English by default, Polish optional in Settings |
+
+## How it fits together
+
+<p align="center">
+  <img src="docs/img/architecture.svg" alt="A phone and a laptop are the clients; the host can be a Raspberry Pi, a mini PC, a phone or a laptop; it talks to free providers on the internet, and keys stay in your network" width="900" />
+</p>
+
+## What you can build from the chat
+
+<p align="center">
+  <img src="docs/img/from-chat.svg" alt="You describe a schedule in chat; HYDRA proposes an automation; you approve it; the host runs it and reports the result in chat" width="900" />
+</p>
+
+Say what you want in plain language and HYDRA turns it into a proposal: a
+reminder, a page watch, a news digest, a recurring task. The proposal is
+validated, shown with its schedule, and runs only after you approve it. Runs
+continue on the host while your phone is off, and every run is logged.
+
+The same chat can start a background research task or list and run an approved
+n8n workflow. Nothing executes generated code or shell commands; scheduled jobs
+call a fixed list of skills.
+
+## What happens to one prompt
+
+<p align="center">
+  <img src="docs/img/request-flow.svg" alt="Six steps from a message to a streamed answer, with an explicit no-capacity branch" width="900" />
+</p>
+
+## Three hosts, two install paths
+
+<p align="center">
+  <img src="docs/img/deployment.svg" alt="Docker Compose on a Raspberry Pi, laptop or PC, and Termux with PRoot and runit on an Android phone, run the same backend" width="900" />
+</p>
+
+The request path in short: `nginx` terminates TLS and proxies `/assistant/api/*`,
+`/admin/api/*` and `/v1/*` to the FastAPI orchestrator. The orchestrator
+authenticates the caller, resolves the model alias, filters the registry by the
+zero-cost policy, tries candidates in order and records every attempt.
+
+Full details: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Backend | Python 3.12, FastAPI, Uvicorn, psycopg 3, httpx |
+| Data | PostgreSQL 16 (Linux host) or 18 (Pocket), SQL schema in `api/app/schema.sql` |
+| Gateway | Direct provider calls by default; LiteLLM as an optional compatibility path |
+| Frontend | Vanilla HTML/CSS/JS PWA, no build step |
+| Admin | Static dashboard served by nginx |
+| Android | Kotlin, Jetpack Compose, OkHttp, Material 3, minSdk 26 |
+| Pocket host | Termux, proot-distro (Debian 12), runit, nginx, PostgreSQL |
+| Edge | nginx, self-signed TLS or certificate pinning, Tailscale optional |
+| Orchestration | Docker Compose (Linux), shell + runit (Android) |
+| Automation | n8n, opt-in profile |
+
+## Repository layout
+
+```text
+hydra/
+├── api/            FastAPI gateway, assistant, admin API, schema, tests
+├── android/        Kotlin/Compose client (net.hydra.assistant)
+├── dashboard/      Static admin panel
+├── webapp/         Installable PWA for chat and onboarding
+├── nginx/          TLS front end and location rules
+├── registry/       Provider and model definitions (YAML)
+├── pocket/         Android/Termux host: installer, services, nginx
+├── scripts/        Deploy, backup, restore, probes, benchmarks
+├── workflows/      n8n flows (optional)
+├── docs/           Architecture, decisions, handover notes
+└── screenshots/    UI captures
+```
+
+## Quick start
+
+### 1. Linux host (Raspberry Pi, laptop or PC)
+
+Requirements: Raspberry Pi 5 (8 GB recommended) or any x86/arm64 Linux,
+64-bit OS, Docker with Compose v2, about 14 GB free.
+
+```bash
+git clone <your-repo-url> hydra
+cd hydra
+sudo -v && bash scripts/deploy.sh     # generates .env, secrets, TLS, starts stack
+cat secrets/admin-password.txt        # first admin login
+curl -k https://127.0.0.1:8443/healthz
+```
+
+Open `https://<host>:8443/app/` for the assistant and
+`https://<host>:8443/` for the admin panel.
+
+### 2. Android host (Termux)
+
+Requirements: Android 12+, Termux, Termux:Boot, Termux:API, about 3 GB free,
+no root.
+
+```bash
+pkg update && pkg install proot-distro postgresql openssh
+git clone <your-repo-url> ~/hydra && cd ~/hydra
+bash pocket/install.sh
+bash pocket/start.sh
+curl -k https://127.0.0.1:8443/healthz
+```
+
+Autostart is handled by `~/.termux/boot/hydra.sh`.
+
+### 3. Android client
+
+Requirements: Android 8.0+ (API 26), arm64 phone.
+
+```bash
+cd android
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+In the app: enter the host address (for example
+`https://100.x.y.z:8443` over Tailscale), then pair with an invite code from
+the admin panel. For a self-signed certificate, pin its SHA-256 fingerprint or,
+for local testing only, disable verification.
+
+Full instructions, upgrades and troubleshooting: [INSTALL.md](INSTALL.md).
+
+## Configuration
+
+Copy `.env.example` to `.env` (the deploy script does it for you). The important
+switches:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `HYDRA_STRICT_ZERO_COST` | `true` | Refuse any model without explicit zero pricing |
+| `HYDRA_ALLOW_RESTRICTED_TERMS` | `false` | Keep providers whose terms restrict commercial use out |
+| `HYDRA_EXECUTION` | `direct` | `direct` calls providers; `litellm` routes through LiteLLM |
+| `HYDRA_SYNTHETIC_ROUTING` | `false` | Let the mock provider join real routing (tests only) |
+| `WEB_PORT` / `WEB_TLS_PORT` | `8080` / `8443` | HTTP and HTTPS ports |
+| `HYDRA_DEDUPE_WINDOW` | `30` | Duplicate request window in seconds |
+
+Provider keys are entered in the admin panel and stored encrypted in
+PostgreSQL. They are never written to the repository. A local model is enabled
+separately in `registry/local.yaml` (base URL, model name), not in `.env`.
+
+## Calling the gateway
+
+```bash
+KEY=$(grep '^HYDRA_API_KEY=' .env | cut -d= -f2)
+
+curl -s https://<host>:8443/v1/chat/completions \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "hydra-auto",
+    "messages": [{"role": "user", "content": "Explain SSH in one sentence."}]
+  }'
+```
+
+Read-only quota data lives at `GET /v1/usage` and needs `HYDRA_USAGE_KEY`; it
+cannot run inference.
+
+## The zero-cost rule
+
+A provider can serve traffic only when **all** of these are true:
+
+- status is `FREE_VERIFIED`;
+- `zero_cost_guaranteed` is true;
+- the account needs no payment method;
+- model pricing is explicitly `0 / 0`;
+- the provider is not in cooldown and has a key if one is required.
+
+<p align="center">
+  <img src="docs/img/zero-cost-gate.svg" alt="Providers pass four checks; paid and trial providers are rejected, and nothing falls back to a paid model" width="900" />
+</p>
+
+If nothing qualifies, a synchronous request returns `503 hydra_no_capacity`
+with the reason per provider. Background jobs stay queued and retry with
+backoff. A "free" label alone is never enough, and catalog prices are never
+rewritten to make a model look free.
+
+A local model is the one exception, and it is not a cloud provider: it is
+opt-in in `registry/local.yaml`, has no price and no quota, and costs only
+electricity. When that machine is off, HYDRA reports it as unavailable and
+falls back to the free cloud providers.
+
+## Security notes
+
+- Bind the host to your LAN and/or Tailscale only. The default firewall
+  assumption is a private network, not the public internet.
+- The shipped TLS certificate is self-signed. Use certificate pinning in the
+  Android client, or put a proper certificate with a matching SAN in front.
+- Admin access is password based (argon2) and separate from device credentials.
+- Provider keys are encrypted at rest with `HYDRA_SECRET_KEY`. Back that key up
+  separately; losing it means re-entering every provider key.
+- See [SECURITY.md](SECURITY.md) for the threat model and residual risks.
+
+## Status
+
+**Developer preview.** The core is working end to end: two hosts, a real
+Android client, streaming chat, admin panel, multi-user pairing and a verified
+zero-cost routing policy. It is not yet a hardened public product.
+
+| Area | State |
+| --- | --- |
+| Linux host (Docker Compose) | Working |
+| Android/Termux host | Working |
+| Android client | Working, English + Polish |
+| Admin panel | Working core; device and invite pages are next |
+| TLS | Self-signed; pinning supported, CA-signed cert recommended |
+| Automated test suite | Present for API and Android units; live E2E run manually |
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.
+
+## Documentation
+
+- [INSTALL.md](INSTALL.md): host and client installation, upgrades, recovery
+- [ARCHITECTURE.md](ARCHITECTURE.md): components, routing, data model
+- [SECURITY.md](SECURITY.md): hardening and residual risks
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to run tests and send changes
+- [CHANGELOG.md](CHANGELOG.md): release notes
+
+## Contributing
+
+Issues and pull requests are welcome. Please read
+[CONTRIBUTING.md](CONTRIBUTING.md) first. Never commit `.env`, provider keys,
+database dumps or backups.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

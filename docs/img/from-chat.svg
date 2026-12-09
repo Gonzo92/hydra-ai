@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="560" viewBox="0 0 900 560" role="img" aria-labelledby="title desc">
+  <title id="title">Building from the chat</title>
+  <desc id="desc">You describe a schedule in chat. HYDRA proposes an automation. Nothing runs until you approve it. The host then runs it on schedule and reports back in chat.</desc>
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/>
+    </marker>
+    <marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3fb950"/>
+    </marker>
+    <style>
+      .bg { fill: #0d1117; }
+      .card { fill: #161b22; stroke: #30363d; stroke-width: 1.2; }
+      .inner { fill: #0d1117; stroke: #30363d; stroke-width: 1; }
+      .t { fill: #e6edf3; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 13px; font-weight: 600; }
+      .s { fill: #8b949e; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 11px; }
+      .label { fill: #8b949e; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 10px; letter-spacing: 1.6px; font-weight: 600; }
+      .title { fill: #e6edf3; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 20px; font-weight: 700; }
+      .step { fill: #3fb950; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 10px; letter-spacing: 1.6px; font-weight: 700; }
+      .ok { fill: #0f2417; stroke: #3fb950; stroke-width: 1.4; }
+      .wire { stroke: #8b949e; stroke-width: 1.4; fill: none; }
+      .wireg { stroke: #3fb950; stroke-width: 1.4; fill: none; }
+      .chip { fill: #161b22; stroke: #30363d; stroke-width: 1; }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="900" height="560" rx="14"/>
+  <text class="title" x="32" y="42">You build it by talking. Nothing runs until you approve.</text>
+  <text class="s" x="32" y="64">Schedules, reminders and background jobs start as one sentence in the chat.</text>
+
+  <!-- step 1 -->
+  <rect class="card" x="32" y="92" width="196" height="190" rx="12"/>
+  <text class="step" x="50" y="116">1 / SAY IT</text>
+  <rect class="inner" x="48" y="128" width="164" height="62" rx="9"/>
+  <text class="s" x="60" y="150">Every morning at 7,</text>
+  <text class="s" x="60" y="168">send me AI news.</text>
+  <text class="t" x="50" y="228">Plain language</text>
+  <text class="s" x="50" y="246">No cron syntax, no settings</text>
+  <text class="s" x="50" y="262">page to fill in.</text>
+
+  <!-- step 2 -->
+  <rect class="card" x="250" y="92" width="196" height="190" rx="12"/>
+  <text class="step" x="268" y="116">2 / IT PROPOSES</text>
+  <rect class="inner" x="266" y="128" width="164" height="90" rx="9"/>
+  <text class="t" x="278" y="148">AI news digest</text>
+  <text class="s" x="278" y="166">daily at 07:00</text>
+  <rect x="278" y="180" width="66" height="24" rx="6" fill="#0f2417" stroke="#3fb950"/>
+  <text x="311" y="196" text-anchor="middle" fill="#3fb950" font-family="Inter, sans-serif" font-size="9" font-weight="700">Approve</text>
+  <rect x="352" y="180" width="46" height="24" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="375" y="196" text-anchor="middle" fill="#8b949e" font-family="Inter, sans-serif" font-size="9">Edit</text>
+  <text class="t" x="268" y="240">A concrete spec</text>
+  <text class="s" x="268" y="258">Validated before it can</text>
+  <text class="s" x="268" y="272">become a job.</text>
+
+  <!-- step 3 -->
+  <rect class="card" x="468" y="92" width="196" height="190" rx="12"/>
+  <text class="step" x="486" y="116">3 / YOU APPROVE</text>
+  <circle class="ok" cx="566" cy="168" r="30"/>
+  <path d="M552 168 L562 178 L581 157" fill="none" stroke="#3fb950" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="t" x="566" y="228" text-anchor="middle">One tap</text>
+  <text class="s" x="566" y="246" text-anchor="middle">Nothing runs before this.</text>
+  <text class="s" x="566" y="262" text-anchor="middle">You can edit or delete it.</text>
+
+  <!-- step 4 -->
+  <rect class="card" x="686" y="92" width="182" height="190" rx="12"/>
+  <text class="step" x="704" y="116">4 / HOST RUNS IT</text>
+  <circle cx="777" cy="166" r="28" fill="#161b22" stroke="#3fb950" stroke-width="1.4"/>
+  <path d="M777 148 V166 L791 174" fill="none" stroke="#3fb950" stroke-width="2.4" stroke-linecap="round"/>
+  <text class="t" x="704" y="228">On schedule</text>
+  <text class="s" x="704" y="246">Even when your phone</text>
+  <text class="s" x="704" y="262">is off. 5 min minimum,</text>
+  <text class="s" x="704" y="276">up to 48 runs a day.</text>
+
+  <!-- arrows between steps -->
+  <path class="wire" d="M228 187 L246 187" marker-end="url(#ar)"/>
+  <path class="wire" d="M446 187 L464 187" marker-end="url(#ar)"/>
+  <path class="wire" d="M664 187 L682 187" marker-end="url(#ar)"/>
+
+  <!-- result -->
+  <path class="wireg" d="M777 282 V312" marker-end="url(#arg)"/>
+  <rect x="32" y="318" width="836" height="62" rx="10" fill="#0f2417" stroke="#3fb950" stroke-width="1.2"/>
+  <text x="52" y="342" fill="#3fb950" font-family="Inter, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700">07:00 - the result comes back to you</text>
+  <text class="s" x="52" y="362">A message in the chat, and a push notification on the phone. Every run is logged.</text>
+  <text class="s" x="852" y="352" text-anchor="end" fill="#3fb950">works while you sleep</text>
+
+  <!-- schedulable skills -->
+  <text class="label" x="32" y="410">WHAT YOU CAN SCHEDULE TODAY</text>
+  <rect class="chip" x="32" y="420" width="160" height="38" rx="8"/>
+  <text class="s" x="112" y="444" text-anchor="middle" fill="#e6edf3">Reminder</text>
+  <rect class="chip" x="201" y="420" width="160" height="38" rx="8"/>
+  <text class="s" x="281" y="444" text-anchor="middle" fill="#e6edf3">Page watch</text>
+  <rect class="chip" x="370" y="420" width="160" height="38" rx="8"/>
+  <text class="s" x="450" y="444" text-anchor="middle" fill="#e6edf3">News digest</text>
+  <rect class="chip" x="539" y="420" width="160" height="38" rx="8"/>
+  <text class="s" x="619" y="444" text-anchor="middle" fill="#e6edf3">AI news</text>
+  <rect class="chip" x="708" y="420" width="160" height="38" rx="8"/>
+  <text class="s" x="788" y="444" text-anchor="middle" fill="#e6edf3">Rail departures</text>
+
+  <!-- beyond schedules -->
+  <rect class="card" x="32" y="474" width="410" height="54" rx="9"/>
+  <text class="t" x="50" y="497">Background research</text>
+  <text class="s" x="50" y="514">Start it, walk away, read the result in chat later.</text>
+  <rect class="card" x="458" y="474" width="410" height="54" rx="9"/>
+  <text class="t" x="476" y="497">Approved workflows (n8n)</text>
+  <text class="s" x="476" y="514">List and run them from the chat, not from a console.</text>
+
+  <text class="s" x="32" y="548" fill="#6e7681">A refusal, a quota skip or a failed provider is reported, never hidden.</text>
+</svg>

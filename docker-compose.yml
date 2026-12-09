@@ -1,0 +1,197 @@
+# NOTE: kernel exposes cgroup v2 controllers cpuset/cpu/io/pids only (no memory).
+# mem_limit is silently discarded on this host, so hard RAM ceilings are impossible;
+# rely on pids_limit, zram swap and the System Health page instead.
+name: hydra
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-restart: &restart unless-stopped
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: *restart
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    shm_size: 128mb
+    logging: *default-logging
+    networks: [internal]
+
+  litellm:
+    dns:
+      - 1.1.1.1
+      - 1.1.1.1
+    image: ghcr.io/berriai/litellm:main-stable
+    restart: *restart
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--host", "0.0.0.0", "--num_workers", "2"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      LITELLM_LOG: "ERROR"
+      DISABLE_SPEND_LOGS: "True"
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      CEREBRAS_API_KEY: ${CEREBRAS_API_KEY:-}
+      SAMBANOVA_API_KEY: ${SAMBANOVA_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+      ZAI_API_KEY: ${ZAI_API_KEY:-}
+      LLM7_API_KEY: ${LLM7_API_KEY:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+    volumes:
+      - ./litellm/config.generated.yaml:/app/config.yaml:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u,sys;sys.exit(0 if u.urlopen('http://127.0.0.1:4000/health/liveliness',timeout=3).status==200 else 1)\""]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 90s
+    logging: *default-logging
+    networks: [internal]
+
+  api:
+    dns:
+      - 1.1.1.1
+      - 1.1.1.1
+    build:
+      context: ./api
+      network: host
+    image: hydra-api:local
+    restart: *restart
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      LITELLM_URL: http://litellm:4000
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      HYDRA_HOST_PREFIX: /hostfs
+      HYDRA_VERSION: ${HYDRA_VERSION:-dev}
+    volumes:
+      - ./media:/data/media
+      - ./registry:/app/registry:ro
+      - ./scripts:/app/scripts:ro
+      - ./litellm:/app/litellm:rw
+      - /:/hostfs:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      litellm:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u,sys;sys.exit(0 if u.urlopen('http://127.0.0.1:8000/healthz',timeout=3).status==200 else 1)\""]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging: *default-logging
+    networks: [internal]
+
+  mock:
+    dns:
+      - 1.1.1.1
+      - 1.1.1.1
+    build:
+      context: ./api
+      network: host
+    image: hydra-api:local
+    restart: *restart
+    command: ["uvicorn", "app.mock_provider:app", "--host", "0.0.0.0", "--port", "9100", "--log-level", "warning"]
+    environment:
+      MOCK_PORT: "9100"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u,sys;sys.exit(0 if u.urlopen('http://127.0.0.1:9100/v1/models',timeout=3).status==200 else 1)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *default-logging
+    networks: [internal]
+
+  web:
+    image: nginx:alpine
+    restart: *restart
+    ports:
+      - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8080}:80"
+      - "${WEB_BIND:-0.0.0.0}:${WEB_TLS_PORT:-8443}:8443"
+    environment:
+      HYDRA_PROXY_TOKEN: ${HYDRA_PROXY_TOKEN:-}
+    volumes:
+      - ./dashboard:/usr/share/nginx/html:ro
+      - ./webapp:/usr/share/nginx/webapp:ro
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./nginx/hydra-locations.conf:/etc/nginx/snippets/hydra-locations.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      api:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *default-logging
+    networks: [internal]
+
+  n8n:
+    dns:
+      - 1.1.1.1
+      - 1.1.1.1
+    image: docker.n8n.io/n8nio/n8n:latest
+    restart: *restart
+    profiles: ["automation"]
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: db
+      DB_POSTGRESDB_PORT: "5432"
+      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB}
+      DB_POSTGRESDB_USER: ${POSTGRES_USER}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      N8N_HOST: ${N8N_HOST:-127.0.0.1}
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://${N8N_HOST:-127.0.0.1}:${N8N_PORT:-5678}/
+      GENERIC_TIMEZONE: Europe/Warsaw
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_RUNNERS_ENABLED: "true"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"
+      HYDRA_API_URL: http://api:8000
+      HYDRA_API_KEY: ${HYDRA_API_KEY}
+      HYDRA_USAGE_KEY: ${HYDRA_USAGE_KEY}
+    ports:
+      - "${WEB_BIND:-0.0.0.0}:${N8N_PORT:-5678}:5678"
+    volumes:
+      - ./data/n8n:/home/node/.n8n
+      - ./workflows:/workflows:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+    logging: *default-logging
+    networks: [internal]
+
+networks:
+  internal:
+    driver: bridge

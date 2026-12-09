@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="536" viewBox="0 0 900 536" role="img" aria-labelledby="title desc">
+  <title id="title">What happens to one prompt</title>
+  <desc id="desc">A prompt passes through nginx, the API, the zero-cost policy and a free provider, then streams back and is recorded in the ledger.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/>
+    </marker>
+    <marker id="ared" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#f85149"/>
+    </marker>
+    <marker id="agreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3fb950"/>
+    </marker>
+    <style>
+      .t { fill: #e6edf3; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 15px; font-weight: 600; }
+      .s { fill: #8b949e; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 11px; }
+      .r { fill: #6e7681; font-family: 'SFMono-Regular', Consolas, monospace; font-size: 11px; }
+      .title { fill: #e6edf3; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 20px; font-weight: 700; }
+      .num { fill: #0d1117; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 13px; font-weight: 700; }
+      .card { fill: #161b22; stroke: #30363d; stroke-width: 1.2; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="900" height="536" rx="14" fill="#0d1117"/>
+  <text class="title" x="32" y="40">What happens to one prompt</text>
+  <text class="s" x="32" y="60">Example: "Explain SSH in one sentence." Six steps, one path. Nothing is sent to a provider that cannot prove it is free.</text>
+
+  <!-- step 1 -->
+  <rect class="card" x="32" y="82" width="636" height="52" rx="10"/>
+  <circle cx="60" cy="108" r="14" fill="#3fb950"/>
+  <text class="num" x="60" y="113" text-anchor="middle">1</text>
+  <text class="t" x="86" y="113">You type: "Explain SSH in one sentence."</text>
+  <text class="r" x="640" y="113" text-anchor="end">POST /v1/chat/completions</text>
+
+  <!-- step 2 -->
+  <rect class="card" x="32" y="150" width="636" height="52" rx="10"/>
+  <circle cx="60" cy="176" r="14" fill="#3fb950"/>
+  <text class="num" x="60" y="181" text-anchor="middle">2</text>
+  <text class="t" x="86" y="181">nginx accepts it over TLS</text>
+  <text class="r" x="640" y="181" text-anchor="end">:8443</text>
+
+  <!-- step 3 -->
+  <rect class="card" x="32" y="218" width="636" height="52" rx="10"/>
+  <circle cx="60" cy="244" r="14" fill="#3fb950"/>
+  <text class="num" x="60" y="249" text-anchor="middle">3</text>
+  <text class="t" x="86" y="249">The API authenticates and resolves the model</text>
+  <text class="r" x="640" y="249" text-anchor="end">hydra-auto</text>
+
+  <!-- step 4 + branch -->
+  <rect class="card" x="32" y="286" width="636" height="52" rx="10"/>
+  <circle cx="60" cy="312" r="14" fill="#d29922"/>
+  <text class="num" x="60" y="317" text-anchor="middle">4</text>
+  <text class="t" x="86" y="317">The policy keeps only verified free providers</text>
+  <text class="r" x="640" y="317" text-anchor="end">0 PLN</text>
+
+  <path d="M668 312 L724 312" stroke="#f85149" stroke-width="1.4" fill="none" marker-end="url(#ared)"/>
+  <rect x="730" y="276" width="140" height="72" rx="10" fill="#2a1618" stroke="#f85149" stroke-width="1.2"/>
+  <text class="s" x="800" y="300" text-anchor="middle" fill="#f85149" font-weight="600">nothing eligible?</text>
+  <text class="s" x="800" y="318" text-anchor="middle">503 no capacity</text>
+  <text class="s" x="800" y="334" text-anchor="middle">never a paid fallback</text>
+
+  <!-- step 5 -->
+  <rect class="card" x="32" y="354" width="636" height="52" rx="10"/>
+  <circle cx="60" cy="380" r="14" fill="#3fb950"/>
+  <text class="num" x="60" y="385" text-anchor="middle">5</text>
+  <text class="t" x="86" y="385">The best healthy provider answers</text>
+  <text class="r" x="640" y="385" text-anchor="end">Groq · Gemini · OpenRouter</text>
+
+  <!-- step 6 -->
+  <rect class="card" x="32" y="422" width="636" height="52" rx="10"/>
+  <circle cx="60" cy="448" r="14" fill="#3fb950"/>
+  <text class="num" x="60" y="453" text-anchor="middle">6</text>
+  <text class="t" x="86" y="453">The answer streams back and the ledger is updated</text>
+  <text class="r" x="640" y="453" text-anchor="end">SSE</text>
+
+  <!-- vertical arrows -->
+  <path d="M350 134 L350 150" stroke="#8b949e" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+  <path d="M350 202 L350 218" stroke="#8b949e" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+  <path d="M350 270 L350 286" stroke="#8b949e" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+  <path d="M350 338 L350 354" stroke="#8b949e" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+  <path d="M350 406 L350 422" stroke="#8b949e" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+
+  <text class="s" x="32" y="508">On 429, a timeout or a server error the provider goes into cooldown and the next free candidate is tried.</text>
+</svg>

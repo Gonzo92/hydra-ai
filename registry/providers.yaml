@@ -1,0 +1,478 @@
+# HYDRA provider registry — Phase 4 (account-aware)
+#
+# Cost verdict = catalog price OR a provably free account (plan=free, billing off,
+# overage blocked, verified evidence, not expired). Catalog prices are never
+# overwritten with zero. Everything unknown fails closed.
+version: 4
+providers:
+  - id: mock
+    name: HYDRA Mock Provider
+    status: FREE_VERIFIED
+    synthetic: true
+    base_url: http://mock:9100/v1
+    auth: none
+    api_key_env: null
+    docs: docs/ARCHITECTURE.md
+    verified_at: "2026-11-24"
+    zero_cost_guaranteed: true
+    requires_payment_method: false
+    commercial_use: allowed
+    limits:
+      note: "Local test double. Excluded from routing, /v1/usage and statistics unless HYDRA_SYNTHETIC_ROUTING=true."
+    models:
+      - id: mock-chat
+        name: Mock Chat
+        capabilities: [auto, code, reasoning, fast, long-context, vision, json, tools, safety]
+        context: 32768
+        tools: true
+        stream: true
+        vision: true
+        pricing_input_per_1m: 0.0
+        pricing_output_per_1m: 0.0
+
+  - id: groq
+    name: Groq (Free plan)
+    status: FREE_VERIFIED
+    synthetic: false
+    base_url: https://api.groq.com/openai/v1
+    auth: bearer
+    api_key_env: GROQ_API_KEY
+    docs: https://console.groq.com/docs/rate-limits
+    verified_at: "2026-11-25"
+    zero_cost_guaranteed: true
+    requires_payment_method: false
+    commercial_use: unknown
+    quota_relationship: assumed_independent
+    account:
+      plan: free
+      price_usd: 0
+      organization: Personal
+      project: Default Project
+      billing_enabled: false
+      overage: blocked
+      evidence: user_verified_console
+      verified_at: "2026-11-25"
+      expires_at: "2026-12-25"
+      notes: "Operator-verified in the Groq console: plan Free, $0. Per-model limits below come from the organization limits page."
+    limits:
+      note: "Catalog prices from /models are non-zero; the account is provably free with billing off, so effective cost is zero. Limits are USER_VERIFIED_CONSOLE."
+    models:
+      - id: openai/gpt-oss-120b
+        name: GPT-OSS 120B
+        capabilities: [auto, code, reasoning, long-context, json, tools]
+        context: 131072
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: 0.15
+        pricing_output_per_1m: 0.6
+        limits: {rpm: 30, rpd: 1000, tpm: 8000, tpd: 200000}
+        limits_source: user_verified_console
+        quality: 88
+        notes: "Smoke 2026-11-25: HTTP 200, 383 ms. Console: 30 RPM / 1000 RPD / 8000 TPM / 200000 TPD."
+      - id: openai/gpt-oss-20b
+        name: GPT-OSS 20B
+        capabilities: [auto, code, fast, long-context, json, tools]
+        context: 131072
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: 0.075
+        pricing_output_per_1m: 0.3
+        limits: {rpm: 30, rpd: 1000, tpm: 8000, tpd: 200000}
+        limits_source: user_verified_console
+        quality: 76
+        notes: "Smoke 2026-11-25: HTTP 200, 472 ms."
+      - id: qwen/qwen3.8-27b
+        name: Qwen 3.8 27B
+        capabilities: [auto, code, fast, long-context, vision, json, tools]
+        context: 131072
+        tools: true
+        stream: true
+        vision: true
+        pricing_input_per_1m: 0.8
+        pricing_output_per_1m: 4.0
+        limits: {rpm: 30, rpd: 1000, tpm: 8000, tpd: 200000}
+        limits_source: user_verified_console
+        quality: 80
+        notes: "Smoke 2026-11-25: HTTP 200, 154 ms. Declares image input; vision not smoke-tested."
+      - id: allam-2-7b
+        name: ALLaM 2 7B
+        capabilities: [auto, fast]
+        context: null
+        tools: false
+        stream: true
+        vision: false
+        pricing_input_per_1m: null
+        pricing_output_per_1m: null
+        limits: {rpm: 30, rpd: 7000, tpm: 6000, tpd: 500000}
+        limits_source: user_verified_console
+        quality: 55
+        notes: "High-volume budget model from the console table. Not smoke-tested in Phase 4."
+      - id: whisper-large-v3
+        name: Whisper Large v3
+        capabilities: [stt]
+        context: null
+        tools: false
+        stream: false
+        vision: false
+        pricing_input_per_1m: null
+        pricing_output_per_1m: null
+        limits: {rpm: 20, rpd: 2000, audio_seconds_per_hour: 7200, audio_seconds_per_day: 28800}
+        limits_source: user_verified_console
+        quality: 70
+        notes: "Speech-to-text. Registered only; recurring audio workloads stay disabled."
+      - id: whisper-large-v3-turbo
+        name: Whisper Large v3 Turbo
+        capabilities: [stt]
+        context: null
+        tools: false
+        stream: false
+        vision: false
+        pricing_input_per_1m: null
+        pricing_output_per_1m: null
+        limits: {rpm: 20, rpd: 2000, audio_seconds_per_hour: 7200, audio_seconds_per_day: 28800}
+        limits_source: user_verified_console
+        quality: 66
+        notes: "Speech-to-text, faster variant. Registered only."
+      - id: openai/gpt-oss-safeguard-20b
+        name: GPT-OSS Safeguard 20B
+        capabilities: [safety]
+        context: 131072
+        tools: false
+        stream: true
+        vision: false
+        pricing_input_per_1m: null
+        pricing_output_per_1m: null
+        limits: {rpm: 3, rpd: 1000, tpm: 2000, tpd: 200000}
+        limits_source: user_verified_console
+        quality: null
+        notes: "Safety classifier. Deliberately excluded from general routing (no 'auto' capability)."
+      - id: meta-llama/llama-prompt-guard-2-22m
+        name: Llama Prompt Guard 2 22M
+        capabilities: [safety]
+        context: 512
+        tools: false
+        stream: false
+        vision: false
+        pricing_input_per_1m: null
+        pricing_output_per_1m: null
+        limits: {rpm: 30, rpd: 14400, tpm: 15000, tpd: 500000}
+        limits_source: user_verified_console
+        quality: null
+      - id: meta-llama/llama-prompt-guard-2-86m
+        name: Llama Prompt Guard 2 86M
+        capabilities: [safety]
+        context: 512
+        tools: false
+        stream: false
+        vision: false
+        pricing_input_per_1m: null
+        pricing_output_per_1m: null
+        limits: {rpm: 30, rpd: 14400, tpm: 15000, tpd: 500000}
+        limits_source: user_verified_console
+        quality: null
+
+  - id: gemini
+    name: Google Gemini (AI Studio Free tier)
+    status: FREE_VERIFIED
+    synthetic: false
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    auth: bearer
+    api_key_env: GEMINI_API_KEY
+    docs: https://ai.google.dev/gemini-api/docs/rate-limits
+    verified_at: "2026-11-25"
+    zero_cost_guaranteed: true
+    requires_payment_method: false
+    commercial_use: unknown
+    quota_relationship: assumed_independent
+    account:
+      plan: free
+      price_usd: 0
+      organization: null
+      project: Gemini Project
+      billing_enabled: false
+      overage: blocked
+      evidence: user_verified_console
+      verified_at: "2026-11-25"
+      expires_at: "2026-12-25"
+      notes: "Operator-verified in AI Studio: Free tier, billing not set up. RPM/TPM/RPD below are per-model console values."
+    limits:
+      note: "Console values are peak-history views over 28 days, not remaining quota. Input TPM only; output tokens are not included in the published input TPM."
+    models:
+      - id: gemini-3.5-flash-lite
+        name: Gemini 3.5 Flash Lite
+        capabilities: [auto, fast, long-context, json, tools]
+        context: 1048576
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: null
+        pricing_output_per_1m: null
+        limits: {rpm: 15, tpm: 250000, rpd: 500}
+        limits_source: user_verified_console
+        quality: 72
+        notes: "Primary high-volume free route: 15 RPM / 500 RPD per console. Exists in the model listing; smoke test pending."
+      - id: gemini-2.5-flash-lite
+        name: Gemini 2.5 Flash Lite
+        capabilities: [auto, fast, long-context, json, tools]
+        context: 1048576
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: null
+        pricing_output_per_1m: null
+        limits: {rpm: 10, tpm: 250000, rpd: 20}
+        limits_source: user_verified_console
+        quality: 68
+        notes: "Smoke 2026-11-25: HTTP 200, 678-1056 ms. Only 20 RPD: keep for low-volume use."
+      - id: gemini-3.8-flash
+        name: Gemini 3.8 Flash
+        capabilities: [auto, code, reasoning, long-context, json, tools]
+        context: 1048576
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: null
+        pricing_output_per_1m: null
+        limits: {rpm: 5, tpm: 250000, rpd: 20}
+        limits_source: user_verified_console
+        quality: 92
+        notes: "Strongest free Gemini; only 20 RPD, reserved for difficult tasks. 503 (high demand) during Phase 3 smoke."
+
+  - id: openrouter
+    name: OpenRouter (:free models only)
+    status: FREE_VERIFIED
+    synthetic: false
+    base_url: https://openrouter.ai/api/v1
+    auth: bearer
+    api_key_env: OPENROUTER_API_KEY
+    docs: https://openrouter.ai/docs/api-reference/limits
+    verified_at: "2026-11-25"
+    zero_cost_guaranteed: true
+    requires_payment_method: false
+    commercial_use: unknown
+    zero_cost_model_suffix: ":free"
+    limits:
+      note: "Zero cost proven per model by /models pricing prompt=completion='0' and live usage.cost=0. No account-level plan is claimed."
+    models:
+      - id: nvidia/nemotron-3.5-lightning:free
+        name: NVIDIA Nemotron 3.5 Lightning (free)
+        capabilities: [auto, reasoning, fast, long-context, json, tools]
+        context: 1000000
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: 0.0
+        pricing_output_per_1m: 0.0
+        limits_source: unknown
+        quality: 78
+        notes: "Smoke 2026-11-25: HTTP 200, 421-696 ms, cost 0."
+      - id: nvidia/nemotron-3.5-super-vl:free
+        name: NVIDIA Nemotron 3.5 Super VL (free)
+        capabilities: [auto, vision, long-context, json, tools]
+        context: 1000000
+        tools: true
+        stream: true
+        vision: true
+        pricing_input_per_1m: 0.0
+        pricing_output_per_1m: 0.0
+        limits_source: unknown
+        quality: 74
+        notes: "Vision smoke 2026-11-25: 32x32 PNG, HTTP 200, cost 0."
+      - id: recursive/flint-v1.0:free
+        name: Recursive Flint v1.0 (free)
+        capabilities: [auto, code, long-context, json, tools]
+        context: 262144
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: 0.0
+        pricing_output_per_1m: 0.0
+        limits_source: unknown
+        quality: 70
+        notes: "Coding-agent model per provider description. Smoke: 859 ms, cost 0."
+      - id: liquid/lfm-3-1.7b:free
+        name: Liquid LFM 3 1.7B (free)
+        capabilities: [auto, fast, long-context, json, tools]
+        context: 262144
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: 0.0
+        pricing_output_per_1m: 0.0
+        limits_source: unknown
+        quality: 58
+        notes: "Smoke: 609 ms, cost 0. Upstream throttling observed; provider-level cooldown may trigger."
+
+  - id: pollinations
+    name: Pollinations (text.pollinations.ai)
+    status: FREE_VERIFIED
+    synthetic: false
+    base_url: https://text.pollinations.ai/openai
+    auth: none
+    api_key_env: null
+    docs: https://github.com/pollinations/pollinations
+    verified_at: "2026-11-25"
+    zero_cost_guaranteed: true
+    requires_payment_method: false
+    commercial_use: unknown
+    limits:
+      anonymous_interval_seconds: 45
+      note: "Anonymous tier: no key, no card. 45 s spacing was observed, not documented. 1920 req/day is THEORETICAL throughput, not a confirmed renewable quota. Enforced conservatively at 1 RPM."
+    models:
+      - id: openai
+        name: GPT-OSS 20B (Pollinations)
+        capabilities: [auto, code, reasoning, fast, json, tools]
+        context: null
+        tools: true
+        stream: true
+        vision: false
+        pricing_input_per_1m: 0.0
+        pricing_output_per_1m: 0.0
+        limits: {rpm: 1}
+        limits_source: theoretical
+        quality: 60
+        notes: "Conservative 1 RPM limiter derived from the observed 45 s interval."
+
+  - id: cloudflare
+    name: Cloudflare Workers AI
+    status: REQUIRES_CONFIGURATION
+    synthetic: false
+    base_url: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1
+    auth: bearer
+    api_key_env: CLOUDFLARE_API_TOKEN
+    extra_env_required: [CLOUDFLARE_ACCOUNT_ID]
+    docs: https://developers.cloudflare.com/workers-ai/platform/pricing/
+    verified_at: "2026-11-25"
+    zero_cost_guaranteed: false
+    requires_payment_method: true
+    commercial_use: unknown
+    limits:
+      note: "BLOCKED. Account ID d2c24d4f… is set, but the stored token returns 401/403 (error 10000/9109) for account and Workers AI endpoints, so permissions or the token itself are wrong. /ai/usage returns 404, so there is no account-level usage API to enforce a neuron ceiling. Overage is billable. Zero-cost operation cannot be enforced -> stays blocked."
+    models: []
+
+  - id: mistral
+    name: Mistral AI
+    status: PAID_BLOCKED
+    synthetic: false
+    base_url: https://api.mistral.ai/v1
+    auth: bearer
+    api_key_env: MISTRAL_API_KEY
+    docs: https://docs.mistral.ai/deployment/laplateforme/tier/
+    verified_at: "2026-11-25"
+    zero_cost_guaranteed: false
+    requires_payment_method: false
+    commercial_use: unknown
+    limits:
+      note: "Key authenticates (51 models) but the free mode no longer includes API access. No renewable free inference confirmed -> PAID_BLOCKED."
+    models: []
+
+  - id: cohere
+    name: Cohere
+    status: PAID_BLOCKED
+    synthetic: false
+    base_url: https://api.cohere.ai/compatibility/v1
+    auth: bearer
+    api_key_env: COHERE_API_KEY
+    docs: https://docs.cohere.com/docs/rate-limits
+    verified_at: "2026-11-25"
+    zero_cost_guaranteed: false
+    requires_payment_method: false
+    commercial_use: unknown
+    limits:
+      note: "Key authenticates (37 models) with trial credentials, which are evaluation-only and expire. Not valid for production routing."
+    models: []
+
+  - id: cerebras
+    name: Cerebras Inference
+    status: PAID_BLOCKED
+    synthetic: false
+    base_url: https://api.cerebras.ai/v1
+    auth: bearer
+    api_key_env: CEREBRAS_API_KEY
+    docs: https://inference-docs.cerebras.ai/support/rate-limits
+    verified_at: "2026-11-25"
+    zero_cost_guaranteed: false
+    requires_payment_method: false
+    commercial_use: unknown
+    limits:
+      note: "No permanently renewable free tier."
+    models: []
+
+  - id: llm7
+    name: LLM7.io
+    status: PAID_BLOCKED
+    synthetic: false
+    base_url: https://api.llm7.io/v1
+    auth: bearer
+    api_key_env: LLM7_API_KEY
+    docs: https://llm7.io
+    verified_at: "2026-11-24"
+    zero_cost_guaranteed: false
+    requires_payment_method: false
+    commercial_use: unknown
+    limits: {}
+    notes: "Paid aggregator."
+    models: []
+
+  - id: sambanova
+    name: SambaNova Cloud
+    status: REQUIRES_CONFIGURATION
+    synthetic: false
+    base_url: https://api.sambanova.ai/v1
+    auth: bearer
+    api_key_env: SAMBANOVA_API_KEY
+    docs: https://docs.sambanova.ai/cloud/docs/get-started/rate-limits
+    verified_at: null
+    zero_cost_guaranteed: false
+    requires_payment_method: false
+    commercial_use: unknown
+    limits: {}
+    models: []
+
+  - id: nvidia
+    name: NVIDIA NIM (build.nvidia.com)
+    status: REQUIRES_CONFIGURATION
+    synthetic: false
+    base_url: https://integrate.api.nvidia.com/v1
+    auth: bearer
+    api_key_env: NVIDIA_API_KEY
+    docs: https://docs.api.nvidia.com/nim/reference/
+    verified_at: null
+    zero_cost_guaranteed: false
+    requires_payment_method: true
+    commercial_use: unknown
+    limits: {}
+    notes: "Finite developer credits."
+    models: []
+
+  - id: huggingface
+    name: Hugging Face Inference Providers
+    status: REQUIRES_CONFIGURATION
+    synthetic: false
+    base_url: https://router.huggingface.co/v1
+    auth: bearer
+    api_key_env: HF_TOKEN
+    docs: https://huggingface.co/docs/inference-providers/pricing
+    verified_at: null
+    zero_cost_guaranteed: false
+    requires_payment_method: false
+    commercial_use: unknown
+    limits: {}
+    models: []
+
+  - id: zai
+    name: Z.ai (GLM)
+    status: REQUIRES_CONFIGURATION
+    synthetic: false
+    base_url: https://api.z.ai/api/paas/v4
+    auth: bearer
+    api_key_env: ZAI_API_KEY
+    docs: https://docs.z.ai/guides/overview/pricing
+    verified_at: null
+    zero_cost_guaranteed: false
+    requires_payment_method: false
+    commercial_use: unknown
+    limits: {}
+    models: []

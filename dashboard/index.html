@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark" />
+<title>HYDRA — Zero-Cost AI Infrastructure</title>
+<link rel="stylesheet" href="/styles.css?v=4" />
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <div class="brand">
+      <div class="brand-mark">H</div>
+      <div>
+        <div class="brand-name">HYDRA</div>
+        <div class="brand-sub">zero-cost gateway</div>
+      </div>
+    </div>
+    <nav id="nav">
+      <div class="nav-sep">Operations</div>
+      <button data-page="overview" class="active">Overview</button>
+      <button data-page="mobile">Mobile</button>
+      <button data-page="providers">Providers</button>
+      <button data-page="models">Models</button>
+      <button data-page="usage">Usage &amp; Quotas</button>
+      <button data-page="requests">Live Requests</button>
+      <button data-page="queue">Task Queue</button>
+      <div class="nav-sep">Automation</div>
+      <button data-page="workflows">Workflows</button>
+      <button data-page="benchmarks">Benchmarks</button>
+      <div class="nav-sep">Platform</div>
+      <button data-page="devices">Devices &amp; Pairing</button>
+      <button data-page="users">Users &amp; Invites</button>
+      <button data-page="backups">Backups</button>
+      <button data-page="updates">Updates</button>
+      <button data-page="system">System Health</button>
+      <button data-page="credentials">API Credentials</button>
+      <button data-page="settings">Settings</button>
+    </nav>
+    <div class="spacer"></div>
+    <div class="small dim mono" id="side-foot">v0.1.0</div>
+  </aside>
+
+  <main>
+    <header class="top">
+      <div>
+        <h1 id="page-title">Overview</h1>
+        <div class="subtitle" id="page-sub">loading…</div>
+      </div>
+      <div class="toolbar">
+        <span class="lang-switch" data-i18n-skip>
+          <button type="button" data-lang-set="en" aria-pressed="true">EN</button>
+          <button type="button" data-lang-set="pl" aria-pressed="false">PL</button>
+        </span>
+        <span class="pill dim" id="pill-cost">API cost 0.00 PLN</span>
+        <span class="pill" id="pill-health"><i class="dot"></i> checking</span>
+        <button class="btn" id="btn-refresh">Refresh</button>
+        <button class="btn" id="btn-logout" style="display:none">Log out</button>
+      </div>
+    </header>
+
+    <section class="page active" id="page-overview"></section>
+    <section class="page" id="page-mobile"></section>
+    <section class="page" id="page-providers"></section>
+    <section class="page" id="page-models"></section>
+    <section class="page" id="page-usage"></section>
+    <section class="page" id="page-requests"></section>
+    <section class="page" id="page-queue"></section>
+    <section class="page" id="page-workflows"></section>
+    <section class="page" id="page-benchmarks"></section>
+    <section class="page" id="page-devices"></section>
+    <section class="page" id="page-users"></section>
+    <section class="page" id="page-backups"></section>
+    <section class="page" id="page-updates"></section>
+    <section class="page" id="page-system"></section>
+    <section class="page" id="page-credentials"></section>
+    <section class="page" id="page-settings"></section>
+  </main>
+</div>
+
+<div class="login" id="login" style="display:none">
+  <form class="box" id="login-form">
+    <h2>HYDRA</h2>
+    <div class="lang-switch" data-i18n-skip style="margin:0 0 10px">
+      <button type="button" data-lang-set="en" aria-pressed="true">EN</button>
+      <button type="button" data-lang-set="pl" aria-pressed="false">PL</button>
+    </div>
+    <p>Administrator sign-in. Credentials are stored as an argon2 hash on the Pi.</p>
+    <input type="password" id="login-pass" placeholder="Password" autocomplete="current-password" required />
+    <div style="height:10px"></div>
+    <button class="btn primary" type="submit" style="width:100%">Sign in</button>
+    <div class="small dim" style="margin-top:10px" id="login-err"></div>
+  </form>
+</div>
+
+<div id="toast"></div>
+<script src="/i18n.js?v=4"></script>
+<script src="/app.js?v=4"></script>
+</body>
+</html>

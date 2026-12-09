@@ -1,0 +1,22 @@
+# runtime state, never committed
+.env
+/secrets/
+/data/
+/backups/
+/certs/
+litellm/config.generated.yaml
+
+*.log
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+node_modules/
+.DS_Store
+
+# built APKs and other local artefacts
+artifacts/
+/media/
+
+# local test venv (python 3.13, widget unit tests)
+.venv-test/

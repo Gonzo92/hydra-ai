@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600" viewBox="0 0 900 600" role="img" aria-labelledby="title desc">
+  <title id="title">Any host, any free provider, or your own local model</title>
+  <desc id="desc">A Raspberry Pi, an Android phone and a laptop can each run the same HYDRA backend. It routes to free cloud providers or to a local model on your own network.</desc>
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/>
+    </marker>
+    <marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3fb950"/>
+    </marker>
+    <style>
+      .card { fill: #161b22; stroke: #30363d; stroke-width: 1.2; }
+      .board { fill: #0b2b1a; stroke: #2ea043; stroke-width: 1.2; }
+      .screen { fill: #07080a; stroke: #30363d; stroke-width: 1.2; }
+      .bg { fill: #0d1117; }
+      .t { fill: #e6edf3; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 13px; font-weight: 600; }
+      .s { fill: #8b949e; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 11px; }
+      .label { fill: #8b949e; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 10px; letter-spacing: 1.6px; font-weight: 600; }
+      .title { fill: #e6edf3; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 20px; font-weight: 700; }
+      .core { fill: #0f2417; stroke: #3fb950; stroke-width: 1.4; }
+      .pill { fill: #161b22; stroke: #30363d; stroke-width: 1.1; }
+      .local { fill: #0f2417; stroke: #3fb950; stroke-width: 1.2; stroke-dasharray: 5 4; }
+      .wireg { stroke: #3fb950; stroke-width: 1.4; fill: none; }
+      .wire { stroke: #8b949e; stroke-width: 1.4; fill: none; }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="900" height="600" rx="14"/>
+  <text class="title" x="32" y="42">Any host. Any free provider.</text>
+  <text class="s" x="32" y="64">Pick the hardware you already own. Use free cloud models, or your own local one.</text>
+
+  <!-- host cards -->
+  <rect class="card" x="32" y="88" width="268" height="184" rx="12"/>
+  <text class="label" x="50" y="112">RASPBERRY PI</text>
+  <rect class="board" x="118" y="124" width="96" height="66" rx="6"/>
+  <g fill="#c9d1d9">
+    <rect x="128" y="131" width="4" height="4"/><rect x="136" y="131" width="4" height="4"/><rect x="144" y="131" width="4" height="4"/><rect x="152" y="131" width="4" height="4"/><rect x="160" y="131" width="4" height="4"/><rect x="168" y="131" width="4" height="4"/><rect x="176" y="131" width="4" height="4"/><rect x="184" y="131" width="4" height="4"/><rect x="192" y="131" width="4" height="4"/><rect x="200" y="131" width="4" height="4"/>
+  </g>
+  <rect x="146" y="146" width="40" height="30" rx="3" fill="#161b22" stroke="#484f58"/>
+  <text x="166" y="165" text-anchor="middle" fill="#8b949e" font-family="monospace" font-size="8">Pi 5</text>
+  <circle cx="206" cy="180" r="3" fill="#3fb950"/>
+  <text class="t" x="166" y="232" text-anchor="middle">Raspberry Pi</text>
+  <text class="s" x="166" y="250" text-anchor="middle">Docker Compose · Linux</text>
+
+  <rect class="card" x="316" y="88" width="268" height="184" rx="12"/>
+  <text class="label" x="334" y="112">ANDROID PHONE</text>
+  <rect class="screen" x="428" y="122" width="44" height="70" rx="7" fill="#07080a" stroke="#30363d"/>
+  <rect x="440" y="126" width="20" height="3" rx="1.5" fill="#30363d"/>
+  <rect x="433" y="136" width="34" height="20" rx="3" fill="#161b22" stroke="#30363d"/>
+  <text x="450" y="149" text-anchor="middle" fill="#3fb950" font-family="Inter, sans-serif" font-size="6" font-weight="700">HUB OK</text>
+  <rect x="433" y="160" width="34" height="6" rx="2" fill="#161b22" stroke="#30363d"/>
+  <rect x="433" y="170" width="34" height="6" rx="2" fill="#161b22" stroke="#30363d"/>
+  <text class="t" x="450" y="232" text-anchor="middle">Android phone</text>
+  <text class="s" x="450" y="250" text-anchor="middle">Termux · no root</text>
+
+  <rect class="card" x="600" y="88" width="268" height="184" rx="12"/>
+  <text class="label" x="618" y="112">LAPTOP / PC</text>
+  <rect class="screen" x="676" y="122" width="116" height="62" rx="4" fill="#07080a" stroke="#30363d"/>
+  <rect x="682" y="128" width="104" height="50" rx="2" fill="#161b22" stroke="#30363d"/>
+  <text x="734" y="147" text-anchor="middle" fill="#3fb950" font-family="monospace" font-size="7">https://host:8443</text>
+  <rect x="690" y="156" width="60" height="5" rx="2" fill="#30363d"/>
+  <rect x="690" y="165" width="40" height="5" rx="2" fill="#30363d"/>
+  <path d="M664 184 L804 184 L794 194 L674 194 Z" fill="#30363d"/>
+  <text class="t" x="734" y="232" text-anchor="middle">Laptop or desktop</text>
+  <text class="s" x="734" y="250" text-anchor="middle">Docker · any Linux</text>
+
+  <!-- hosts to gateway -->
+  <path class="wireg" d="M166 272 V292"/>
+  <path class="wireg" d="M450 272 V292"/>
+  <path class="wireg" d="M734 272 V292"/>
+  <path class="wireg" d="M166 292 H734"/>
+  <path class="wireg" d="M450 292 V312" marker-end="url(#arg)"/>
+  <circle cx="166" cy="292" r="3" fill="#3fb950"/>
+  <circle cx="734" cy="292" r="3" fill="#3fb950"/>
+
+  <!-- gateway -->
+  <rect class="core" x="210" y="316" width="480" height="56" rx="12"/>
+  <text x="450" y="340" text-anchor="middle" fill="#3fb950" font-family="Inter, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="700">HYDRA gateway</text>
+  <text x="450" y="359" text-anchor="middle" fill="#8b949e" font-family="Inter, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="11">one OpenAI-compatible API · routing · your keys stay here</text>
+
+  <!-- gateway to providers -->
+  <path class="wire" d="M450 372 V388"/>
+  <path class="wire" d="M132 388 H768"/>
+  <path class="wire" d="M132 388 V406" marker-end="url(#ar)"/>
+  <path class="wire" d="M344 388 V406" marker-end="url(#ar)"/>
+  <path class="wire" d="M556 388 V406" marker-end="url(#ar)"/>
+  <path class="wire" d="M768 388 V406" marker-end="url(#ar)"/>
+  <text class="s" x="238" y="384" text-anchor="middle" fill="#8b949e" font-family="Inter, sans-serif" font-size="10">free cloud · HTTPS only</text>
+
+  <!-- provider pills -->
+  <rect class="pill" x="32" y="410" width="200" height="52" rx="9"/>
+  <text class="t" x="52" y="434">Groq</text>
+  <text class="s" x="52" y="451">free tier</text>
+
+  <rect class="pill" x="244" y="410" width="200" height="52" rx="9"/>
+  <text class="t" x="264" y="434">Google Gemini</text>
+  <text class="s" x="264" y="451">free tier</text>
+
+  <rect class="pill" x="456" y="410" width="200" height="52" rx="9"/>
+  <text class="t" x="476" y="434">OpenRouter</text>
+  <text class="s" x="476" y="451">:free models only</text>
+
+  <rect class="pill" x="668" y="410" width="200" height="52" rx="9"/>
+  <text class="t" x="688" y="434">More free providers</text>
+  <text class="s" x="688" y="451">any OpenAI-compatible</text>
+
+  <!-- local model -->
+  <rect class="local" x="32" y="478" width="836" height="62" rx="10"/>
+  <rect x="52" y="492" width="60" height="34" rx="5" fill="#161b22" stroke="#3fb950"/>
+  <text x="82" y="507" text-anchor="middle" fill="#3fb950" font-family="monospace" font-size="8">OLLAMA</text>
+  <text x="82" y="519" text-anchor="middle" fill="#8b949e" font-family="monospace" font-size="7">llama.cpp</text>
+  <text class="t" x="130" y="503">Or your own local LLM</text>
+  <text class="s" x="130" y="521">Ollama, LM Studio or llama.cpp on this host or another machine on your LAN · no key, no quota, cost is electricity</text>
+  <text class="s" x="852" y="521" text-anchor="end" fill="#3fb950">opt-in</text>
+
+  <text class="s" x="32" y="574">Cloud providers see the prompt; a local model never leaves your network. Chats, keys and usage stay on the host.</text>
+</svg>

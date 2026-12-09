@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HYDRA</string>
+    <string name="server_hint">https://your-host.ts.net</string>
+    <string name="widget_title">HYDRA · poranek</string>
+    <string name="widget_description">Dwa najbliższe pociągi z porannego briefingu (6:30–7:45)</string>
+    <string name="widget_placeholder">—</string>
+    <string name="widget_tap_hint">dotknij, aby odświeżyć</string>
+</resources>

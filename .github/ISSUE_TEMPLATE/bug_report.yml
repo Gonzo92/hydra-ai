@@ -1,0 +1,55 @@
+name: Bug report
+description: Something is broken or behaves unexpectedly
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include API keys, passwords or personal data. Redact screenshots.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - API / gateway
+        - Linux host (Docker)
+        - Android host (Pocket/Termux)
+        - Android client
+        - Web app / PWA
+        - Admin panel
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The actual result, with the exact error text if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release tag, commit or APK version.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Host hardware, OS, Docker or Termux version, phone model.

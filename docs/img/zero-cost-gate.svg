@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="520" viewBox="0 0 900 520" role="img" aria-labelledby="title desc">
+  <title id="title">The zero-cost gate</title>
+  <desc id="desc">Providers pass through four checks. Verified free providers are routed; paid or unknown ones are rejected and never billed.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/>
+    </marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3fb950"/>
+    </marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#f85149"/>
+    </marker>
+    <style>
+      .card { fill: #161b22; stroke: #30363d; stroke-width: 1.2; }
+      .row { fill: #0d1117; stroke: #30363d; stroke-width: 1; }
+      .t { fill: #e6edf3; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 13px; font-weight: 600; }
+      .s { fill: #8b949e; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 11px; }
+      .label { fill: #8b949e; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 10px; letter-spacing: 1.6px; font-weight: 600; }
+      .title { fill: #e6edf3; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 20px; font-weight: 700; }
+      .ok { fill: #3fb950; }
+      .bad { fill: #f85149; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="900" height="520" rx="14" fill="#0d1117"/>
+  <text class="title" x="32" y="40">The gate every provider must pass</text>
+  <text class="s" x="32" y="60">Four checks, the same for every request. A free label alone is not enough.</text>
+
+  <!-- registry -->
+  <rect class="card" x="24" y="80" width="240" height="372" rx="12"/>
+  <text class="label" x="44" y="104">THE REGISTRY</text>
+
+  <rect class="row" x="40" y="118" width="208" height="38" rx="7"/>
+  <circle class="ok" cx="58" cy="137" r="4"/><text class="t" x="72" y="142">Groq</text><text class="s" x="236" y="142" text-anchor="end">free</text>
+
+  <rect class="row" x="40" y="162" width="208" height="38" rx="7"/>
+  <circle class="ok" cx="58" cy="181" r="4"/><text class="t" x="72" y="186">Gemini</text><text class="s" x="236" y="186" text-anchor="end">free</text>
+
+  <rect class="row" x="40" y="206" width="208" height="38" rx="7"/>
+  <circle class="ok" cx="58" cy="225" r="4"/><text class="t" x="72" y="230">OpenRouter</text><text class="s" x="236" y="230" text-anchor="end">:free</text>
+
+  <rect class="row" x="40" y="250" width="208" height="38" rx="7"/>
+  <circle class="ok" cx="58" cy="269" r="4"/><text class="t" x="72" y="274">Pollinations</text><text class="s" x="236" y="274" text-anchor="end">free</text>
+
+  <rect class="row" x="40" y="298" width="208" height="38" rx="7"/>
+  <circle class="bad" cx="58" cy="317" r="4"/><text class="t" x="72" y="322">Mistral</text><text class="s" x="236" y="322" text-anchor="end">paid</text>
+
+  <rect class="row" x="40" y="342" width="208" height="38" rx="7"/>
+  <circle class="bad" cx="58" cy="361" r="4"/><text class="t" x="72" y="366">Cohere</text><text class="s" x="236" y="366" text-anchor="end">trial</text>
+
+  <rect class="row" x="40" y="386" width="208" height="38" rx="7"/>
+  <circle class="bad" cx="58" cy="405" r="4"/><text class="t" x="72" y="410">Cerebras</text><text class="s" x="236" y="410" text-anchor="end">paid</text>
+
+  <!-- arrow registry -> gate -->
+  <path d="M264 266 L298 266" stroke="#8b949e" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+
+  <!-- gate -->
+  <rect class="card" x="304" y="80" width="300" height="372" rx="12"/>
+  <text class="label" x="324" y="104">THE POLICY ENGINE</text>
+  <text class="t" x="324" y="132">Can it answer for 0 PLN?</text>
+
+  <rect class="row" x="320" y="150" width="268" height="42" rx="7"/>
+  <circle class="ok" cx="340" cy="171" r="9"/>
+  <path d="M336 171 l3 3 l5 -6" stroke="#0d1117" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+  <text class="s" x="360" y="175" fill="#e6edf3">status is FREE_VERIFIED</text>
+
+  <rect class="row" x="320" y="200" width="268" height="42" rx="7"/>
+  <circle class="ok" cx="340" cy="221" r="9"/>
+  <path d="M336 221 l3 3 l5 -6" stroke="#0d1117" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+  <text class="s" x="360" y="225" fill="#e6edf3">price is 0 / 0 per 1M tokens</text>
+
+  <rect class="row" x="320" y="250" width="268" height="42" rx="7"/>
+  <circle class="ok" cx="340" cy="271" r="9"/>
+  <path d="M336 271 l3 3 l5 -6" stroke="#0d1117" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+  <text class="s" x="360" y="275" fill="#e6edf3">no payment method on the account</text>
+
+  <rect class="row" x="320" y="300" width="268" height="42" rx="7"/>
+  <circle class="ok" cx="340" cy="321" r="9"/>
+  <path d="M336 321 l3 3 l5 -6" stroke="#0d1117" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+  <text class="s" x="360" y="325" fill="#e6edf3">not in cooldown, key present</text>
+
+  <text class="s" x="324" y="378">Unknown plan or billing = rejected.</text>
+  <text class="s" x="324" y="396">Prices are never rewritten.</text>
+  <text class="s" x="324" y="420">Rules live in one place, not in callers.</text>
+
+  <!-- outcomes -->
+  <path d="M604 190 L644 190" stroke="#3fb950" stroke-width="1.4" fill="none" marker-end="url(#ag)"/>
+  <path d="M604 330 L644 330" stroke="#f85149" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+
+  <rect x="650" y="120" width="226" height="120" rx="10" fill="#0f2417" stroke="#3fb950" stroke-width="1.3"/>
+  <text class="t" x="670" y="148" fill="#3fb950">ROUTED</text>
+  <text class="s" x="670" y="170">The best healthy head answers.</text>
+  <text class="s" x="670" y="188">429? Next candidate. Timeout?</text>
+  <text class="s" x="670" y="206">Cool down, try the next one.</text>
+  <text class="s" x="670" y="228">Cost: 0.</text>
+
+  <rect x="650" y="270" width="226" height="140" rx="10" fill="#2a1618" stroke="#f85149" stroke-width="1.3"/>
+  <text class="t" x="670" y="298" fill="#f85149">REJECTED</text>
+  <text class="s" x="670" y="320">Stays out of routing.</text>
+  <text class="s" x="670" y="338">No retry into a paid model.</text>
+  <text class="s" x="670" y="356">No trial credit.</text>
+  <text class="s" x="670" y="378">No silent overage.</text>
+  <text class="s" x="670" y="398">The wallet is untouched.</text>
+
+  <text class="s" x="32" y="484">If every provider is rejected, the request ends with 503 hydra_no_capacity. Queued jobs wait and retry, they do not upgrade to a paid model.</text>
+</svg>

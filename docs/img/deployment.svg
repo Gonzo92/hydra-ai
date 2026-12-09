@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="560" viewBox="0 0 900 560" role="img" aria-labelledby="title desc">
+  <title id="title">Two host targets</title>
+  <desc id="desc">The same backend runs in Docker on Linux and in Termux with PRoot and runit on Android.</desc>
+  <defs>
+    <style>
+      .t { fill: #e6edf3; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 14px; font-weight: 600; }
+      .s { fill: #8b949e; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 11px; }
+      .label { fill: #8b949e; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 10px; letter-spacing: 1.6px; font-weight: 600; }
+      .title { fill: #e6edf3; font-family: Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 20px; font-weight: 700; }
+      .card { fill: #161b22; stroke: #30363d; stroke-width: 1.2; }
+      .chip { fill: #0d1117; stroke: #30363d; stroke-width: 1.1; }
+      .inner { fill: none; stroke: #484f58; stroke-width: 1.1; stroke-dasharray: 5 4; }
+      .accent { stroke: #3fb950; stroke-width: 1.4; fill: #0d1117; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="900" height="560" rx="14" fill="#0d1117"/>
+  <text class="title" x="32" y="40">Two install paths, three hosts</text>
+  <text class="s" x="32" y="60">Docker on a Raspberry Pi, laptop or PC. Termux on an Android phone. The code is the same.</text>
+
+  <!-- Linux -->
+  <rect class="card" x="24" y="84" width="406" height="392" rx="12"/>
+  <text class="label" x="46" y="110">LINUX HOST · PI · LAPTOP · PC</text>
+
+  <rect class="chip" x="44" y="126" width="366" height="300" rx="10"/>
+  <text class="s" x="60" y="150">docker compose</text>
+
+  <rect class="chip" x="60" y="164" width="334" height="42" rx="8"/>
+  <text class="t" x="78" y="190">web · nginx</text>
+  <text class="s" x="378" y="190" text-anchor="end">:8443</text>
+
+  <rect class="chip" x="60" y="216" width="334" height="42" rx="8"/>
+  <text class="t" x="78" y="242">api · FastAPI</text>
+  <text class="s" x="378" y="242" text-anchor="end">:8000 internal</text>
+
+  <rect class="chip" x="60" y="268" width="334" height="42" rx="8"/>
+  <text class="t" x="78" y="294">db · PostgreSQL 16</text>
+  <text class="s" x="378" y="294" text-anchor="end">persistent volume</text>
+
+  <rect class="chip" x="60" y="320" width="162" height="42" rx="8"/>
+  <text class="t" x="78" y="346">litellm</text>
+  <text class="s" x="204" y="346" text-anchor="end">optional</text>
+
+  <rect class="chip" x="232" y="320" width="162" height="42" rx="8"/>
+  <text class="t" x="250" y="346">mock</text>
+  <text class="s" x="376" y="346" text-anchor="end">tests</text>
+
+  <rect class="chip" x="60" y="372" width="334" height="42" rx="8"/>
+  <text class="t" x="78" y="398">n8n</text>
+  <text class="s" x="378" y="398" text-anchor="end">profile: automation</text>
+
+  <text class="s" x="44" y="452">Start: <tspan font-family="monospace">bash scripts/deploy.sh</tspan></text>
+  <text class="s" x="44" y="468">Supervision: Docker restart policy</text>
+
+  <!-- Android -->
+  <rect class="card" x="470" y="84" width="406" height="392" rx="12"/>
+  <text class="label" x="492" y="110">ANDROID HOST · PHONE</text>
+
+  <rect class="chip" x="490" y="126" width="366" height="300" rx="10"/>
+  <text class="s" x="506" y="150">Termux app</text>
+
+  <rect class="chip" x="506" y="164" width="334" height="42" rx="8"/>
+  <text class="t" x="524" y="190">runit · postgres</text>
+  <text class="s" x="824" y="190" text-anchor="end">PostgreSQL 18</text>
+
+  <rect class="inner" x="506" y="216" width="334" height="150" rx="8"/>
+  <text class="s" x="522" y="240">runit · hydra → PRoot Debian 12</text>
+
+  <rect class="accent" x="522" y="252" width="302" height="40" rx="7"/>
+  <text class="t" x="540" y="277">uvicorn · HYDRA API</text>
+
+  <rect class="accent" x="522" y="300" width="302" height="40" rx="7"/>
+  <text class="t" x="540" y="325">nginx · TLS · :8443</text>
+
+  <rect class="chip" x="506" y="382" width="334" height="42" rx="8"/>
+  <text class="t" x="524" y="408">boot script</text>
+  <text class="s" x="824" y="408" text-anchor="end">Termux:Boot</text>
+
+  <text class="s" x="490" y="452">Start: <tspan font-family="monospace">bash pocket/install.sh</tspan></text>
+  <text class="s" x="490" y="468">Supervision: runit restarts a failed service</text>
+
+  <!-- shared bar -->
+  <rect x="24" y="496" width="852" height="42" rx="10" fill="#0f2417" stroke="#3fb950" stroke-width="1.2"/>
+  <text class="t" x="450" y="522" text-anchor="middle" fill="#3fb950">Same API code · same database schema · same client contract</text>
+</svg>

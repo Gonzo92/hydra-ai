@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#07080a" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="HYDRA" />
+  <title>HYDRA</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/icon.svg" />
+  <link rel="stylesheet" href="styles.css?v=5" />
+</head>
+<body>
+  <div class="offline" id="offline">offline · ostatni stan z pamięci</div>
+
+  <div class="login hidden" id="onboarding">
+    <div class="login-card">
+      <div class="lang-switch" data-i18n-skip>
+        <button type="button" data-lang-set="en" aria-pressed="true">English</button>
+        <button type="button" data-lang-set="pl" aria-pressed="false">Polski</button>
+      </div>
+      <div class="sphere" style="width:190px">
+        <svg viewBox="0 0 200 200" aria-hidden="true">
+          <g fill="none" stroke="#e9ecef" stroke-width="0.7" opacity="0.7">
+            <circle cx="100" cy="100" r="66" class="ring"/>
+            <ellipse cx="100" cy="100" rx="66" ry="24" class="ring slow"/>
+            <ellipse cx="100" cy="100" rx="24" ry="66" class="ring fast"/>
+          </g>
+          <circle cx="100" cy="100" r="3.4" fill="#e9ecef"/>
+        </svg>
+      </div>
+      <h1>HYDRA</h1>
+      <p id="onb-sub">Jak mam się do Ciebie zwracać?</p>
+      <input type="text" id="onb-name" placeholder="Twoje imię" autocomplete="given-name" maxlength="40" />
+      <div style="height:10px"></div>
+      <input type="text" id="onb-code" placeholder="Kod parowania (opcjonalnie)" autocomplete="one-time-code" maxlength="12" style="display:none" />
+      <div style="height:12px"></div>
+      <button class="pill solid" id="onb-go" style="width:100%;justify-content:center">Zaczynamy</button>
+      <div class="err" id="onb-err"></div>
+      <div class="row-sub" style="margin-top:18px;line-height:1.6">
+        Twoja pamięć, rozmowy i preferencje zostają na tym Raspberry Pi.
+        Do modeli wysyłany jest tylko wybrany fragment kontekstu.
+      </div>
+      <div style="height:14px"></div>
+      <button class="row-sub" id="onb-admin" style="text-decoration:underline">Panel administratora</button>
+    </div>
+  </div>
+  <div class="login" id="login">
+    <form class="login-card" id="login-form">
+      <div class="lang-switch" data-i18n-skip>
+        <button type="button" data-lang-set="en" aria-pressed="true">English</button>
+        <button type="button" data-lang-set="pl" aria-pressed="false">Polski</button>
+      </div>
+      <div class="sphere" style="width:180px">
+        <svg viewBox="0 0 200 200" aria-hidden="true">
+          <g fill="none" stroke="#e9ecef" stroke-width="0.7" opacity="0.7">
+            <circle cx="100" cy="100" r="66" class="ring"/>
+            <ellipse cx="100" cy="100" rx="66" ry="24" class="ring slow"/>
+            <ellipse cx="100" cy="100" rx="24" ry="66" class="ring fast"/>
+          </g>
+          <circle cx="100" cy="100" r="3.4" fill="#e9ecef"/>
+        </svg>
+      </div>
+      <h1>HYDRA</h1>
+      <p>prywatny asystent · zero kosztów</p>
+      <input type="text" id="username" placeholder="Użytkownik" autocomplete="username" value="admin" style="margin-bottom:8px" />
+      <input type="password" id="password" placeholder="Hasło" autocomplete="current-password" required />
+      <div style="height:12px"></div>
+      <button class="pill solid" type="submit" style="width:100%;justify-content:center">Wejdź</button>
+      <div class="err" id="login-err"></div>
+    </form>
+  </div>
+
+  <div class="shell hidden" id="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sb-head">
+        <div class="brand"><div class="brand-dot" id="net-dot2"></div><span class="sb-brand">HYDRA</span></div>
+        <button class="icon-btn" id="sb-collapse" title="Zwiń">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6h16M4 12h10M4 18h16"/></svg>
+        </button>
+      </div>
+      <button class="sb-new" data-action="new-chat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="width:16px;height:16px"><path d="M12 5v14M5 12h14"/></svg>
+        <span>Nowa rozmowa</span>
+      </button>
+      <div class="sb-scroll" id="sb-scroll">
+        <div class="sb-label" id="sb-pinned-label" style="display:none">Przypięte</div>
+        <div id="sb-pinned"></div>
+        <div class="sb-label">Ostatnie</div>
+        <div id="sb-recent"></div>
+        <div class="sb-label">Nawigacja</div>
+        <button class="sb-item" data-view="tasks">Zadania</button>
+        <button class="sb-item" data-view="limits">Limity i modele</button>
+        <button class="sb-item" data-view="memory">Pamięć</button>
+        <button class="sb-item" data-view="settings">Ustawienia</button>
+      </div>
+      <div class="sb-foot">
+        <span class="row-sub" id="sb-user">—</span>
+        <button class="icon-btn" data-action="logout" title="Wyloguj">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M15 12H4m0 0 3-3m-3 3 3 3M14 5h5a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-5"/></svg>
+        </button>
+      </div>
+    </aside>
+    <nav class="tabbar" id="tabbar">
+      <div class="brand-mini" style="display:grid;place-items:center">
+        <div class="brand-dot" id="net-dot"></div>
+      </div>
+      <button class="tab active" data-view="home" title="Home" aria-label="Home">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></svg>
+      </button>
+      <button class="tab" data-view="chat" title="Chat" aria-label="Chat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 4z"/></svg>
+      </button>
+      <button class="tab" data-view="history" title="Historia" aria-label="Historia">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
+      </button>
+      <button class="tab" data-view="tasks" title="Zadania" aria-label="Zadania">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5 7h14M5 12h14M5 17h9"/></svg>
+      </button>
+      <button class="tab" data-view="limits" title="Limity" aria-label="Limity">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 16c3-8 5 4 8-4s5 4 8-4"/></svg>
+      </button>
+      <button class="tab" data-view="memory" title="Pamięć" aria-label="Pamięć">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M12 4c3 0 5 2 5 5v6c0 3-2 5-5 5s-5-2-5-5V9c0-3 2-5 5-5z"/><path d="M12 8v8"/></svg>
+      </button>
+      <button class="tab" data-view="automations" title="Automatyzacje" aria-label="Automatyzacje">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>
+      </button>
+      <button class="tab" data-view="settings" title="Ustawienia" aria-label="Ustawienia">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4m0-12.8-1.4 1.4m-10 10L5.6 18.4"/></svg>
+      </button>
+    </nav>
+
+    <main>
+      <!-- HOME -->
+      <section class="view active" id="view-home">
+        <div class="topbar">
+          <div class="brand"><span class="brand-name">HYDRA</span></div>
+          <button class="icon-btn" id="btn-install" title="Zainstaluj">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 19h14"/></svg>
+          </button>
+        </div>
+        <div class="scroll home">
+          <div class="sphere" aria-hidden="true">
+            <svg viewBox="0 0 200 200">
+              <g fill="none" stroke="#e9ecef" stroke-width="0.6" opacity="0.55">
+                <circle cx="100" cy="100" r="70" class="ring"/>
+                <ellipse cx="100" cy="100" rx="70" ry="26" class="ring slow"/>
+                <ellipse cx="100" cy="100" rx="26" ry="70" class="ring fast"/>
+                <ellipse cx="100" cy="100" rx="70" ry="48" transform="rotate(34 100 100)" class="ring"/>
+                <ellipse cx="100" cy="100" rx="70" ry="14" transform="rotate(-28 100 100)" class="ring slow"/>
+              </g>
+              <circle cx="100" cy="100" r="3" fill="#e9ecef"/>
+            </svg>
+          </div>
+          <h2 class="greeting" id="greeting">Dzień dobry</h2>
+          <p class="sub" id="home-sub">Twój prywatny asystent. Bez chmury, bez rachunków.</p>
+          <div class="actions">
+            <button class="pill solid" data-action="new-chat">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 5v14M5 12h14"/></svg>
+              Nowa rozmowa
+            </button>
+            <button class="pill" data-action="new-task">Zadanie w tle</button>
+            <button class="pill" data-action="history">Historia</button>
+          </div>
+          <div class="home-foot">
+            <span id="home-models">—</span>
+            <span id="home-providers">—</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- CHAT -->
+      <section class="view" id="view-chat">
+        <div class="chat-head">
+          <button class="icon-btn" data-view="history" title="Wstecz">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <div class="chat-title" id="chat-title">Nowa rozmowa</div>
+          <button class="icon-btn" id="btn-temp" title="Rozmowa tymczasowa">T</button>
+          <button class="icon-btn" id="btn-context" title="Kontekst użyty">C</button>
+          <div class="chat-meta" id="chat-meta"></div>
+        </div>
+        <div class="messages" id="messages"></div>
+        <div class="composer">
+          <div class="composer-inner">
+            <textarea id="input" rows="1" placeholder="Napisz wiadomość…" enterkeyhint="send"></textarea>
+            <button class="send" id="send" aria-label="Wyślij">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h13m0 0-5-5m5 5-5 5"/></svg>
+            </button>
+          </div>
+          <div class="model-row">
+            <select class="model-select" id="model-select"></select>
+            <span class="chat-meta" id="stream-meta"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- HISTORY -->
+      <section class="view" id="view-history">
+        <div class="topbar">
+          <div class="brand"><span class="brand-name">HISTORIA</span></div>
+          <button class="icon-btn" data-action="new-chat" title="Nowa">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <div class="scroll">
+          <div class="center">
+            <input class="search" id="hist-search" type="search" placeholder="Szukaj rozmów…" />
+            <div id="hist-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TASKS -->
+      <section class="view" id="view-tasks">
+        <div class="topbar">
+          <div class="brand"><span class="brand-name">ZADANIA</span></div>
+          <button class="icon-btn" data-action="new-task" title="Nowe">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <div class="scroll">
+          <div class="center">
+            <div class="grid2" id="task-summary"></div>
+            <div class="section-label">Ostatnie</div>
+            <div id="task-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LIMITS -->
+      <section class="view" id="view-automations">
+        <div class="topbar">
+          <div class="brand"><span class="brand-name">AUTOMATYZACJE</span></div>
+        </div>
+        <div class="scroll">
+          <div class="center">
+            <div class="row-sub" style="margin-bottom:12px">
+              Powstają w rozmowie — opisz, co ma się dziać cyklicznie, i zatwierdź propozycję.
+            </div>
+            <div id="automation-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-limits">
+        <div class="topbar"><div class="brand"><span class="brand-name">LIMITY</span></div></div>
+        <div class="scroll">
+          <div class="center">
+            <div class="grid2" id="limits-summary"></div>
+            <div class="section-label">Modele</div>
+            <div id="limits-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MEMORY -->
+      <section class="view" id="view-memory">
+        <div class="topbar">
+          <div class="brand"><span class="brand-name">PAMIĘĆ</span></div>
+          <button class="icon-btn" data-action="add-memory" title="Dodaj">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <div class="scroll">
+          <div class="center">
+            <div class="spread" style="margin-bottom:14px">
+              <span class="row-sub">asystent używa tych faktów w rozmowie</span>
+              <label class="hstack" style="gap:6px;color:var(--muted);font-size:12px">
+                <input type="checkbox" id="mem-enabled" style="width:auto" /> włączona
+              </label>
+            </div>
+            <div id="mem-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view" id="view-settings">
+        <div class="topbar"><div class="brand"><span class="brand-name">USTAWIENIA</span></div></div>
+        <div class="scroll">
+          <div class="center">
+            <div class="section-label">Język aplikacji</div>
+            <div class="lang-switch" data-i18n-skip style="justify-content:flex-start;margin-bottom:6px">
+              <button type="button" data-lang-set="en" aria-pressed="true">English</button>
+              <button type="button" data-lang-set="pl" aria-pressed="false">Polski</button>
+            </div>
+            <div class="row-sub" style="margin-bottom:14px">English / Polski · zapamiętywane w tej przeglądarce</div>
+            <div class="section-label">Model domyślny</div>
+            <select id="set-model"></select>
+            <div class="section-label">Język odpowiedzi asystenta</div>
+            <select id="set-lang"><option value="pl">Polski</option><option value="en">English</option></select>
+            <div class="section-label">Zachowanie</div>
+            <textarea id="set-behavior" rows="3" placeholder="Np. odpowiadaj krótko, po polsku"></textarea>
+            <div class="section-label">Rezerwa dla rozmów</div>
+            <div class="row-sub" style="margin-bottom:8px">procent dziennej kwoty chroniony przed zadaniami w tle</div>
+            <input id="set-reserve" type="number" min="0" max="90" step="5" />
+            <div class="section-label">Konto</div>
+            <div class="row-item"><div class="row-main"><div class="row-title" data-i18n>Sesja</div><div class="row-sub" id="set-session">—</div></div>
+              <button class="pill" data-action="logout">Wyloguj</button></div>
+            <div class="section-label">Pamięć i ekstrakcja</div>
+            <label class="hstack" style="gap:8px;color:var(--muted);font-size:13px"><input type="checkbox" id="set-autoextract" style="width:auto" /> automatyczna ekstrakcja pamięci</label>
+            <div style="height:8px"></div>
+            <input id="set-cap" type="number" min="0" placeholder="dzienny limit zapytań (0 = brak)" />
+            <div class="section-label">Administracja</div>
+            <button class="pill" data-action="users" id="btn-users">Użytkownicy</button>
+            <div class="section-label">O HYDRA</div>
+            <div class="row-sub" id="set-about">—</div>
+            <div style="height:20px"></div>
+            <button class="pill solid" data-action="save-settings" style="width:100%;justify-content:center">Zapisz</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast"></div>
+  <div id="sheet"></div>
+  <script src="i18n.js?v=5"></script>
+  <script src="app.js?v=5"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HYDRA is a private-network client. The household LAN endpoint is plain HTTP on
+  port 8080, so cleartext must be permitted there. The recommended
+  remote endpoint is HTTPS over the tailnet, which is still verified normally
+  (or pinned to a fingerprint in Settings).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

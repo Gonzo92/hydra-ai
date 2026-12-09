@@ -1,0 +1,5 @@
+# Shell scripts run on Termux and inside the PRoot container; CRLF breaks them
+# with "$'\r': command not found" (POC-RUNBOOK section 2).
+*.sh text eol=lf
+pocket/service/run text eol=lf
+pocket/service/*/run text eol=lf

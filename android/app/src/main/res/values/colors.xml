@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="hydra_bg">#08090A</color>
+    <color name="hydra_surface">#101214</color>
+    <color name="hydra_text">#F2F3F5</color>
+</resources>
