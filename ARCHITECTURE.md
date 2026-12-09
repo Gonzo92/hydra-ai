@@ -53,6 +53,8 @@ Rules applied in order:
    is not in cooldown, and has a key when required. A local model
    (`registry/local.yaml`, status `LOCAL`) is opt-in and skips the free-price
    check; its cost is electricity, and it is unavailable when the machine is off.
+   Paid cloud providers are not part of this default filter; they are a separate
+   opt-in path (see the roadmap), so a fallback can never land on a bill.
 4. Order candidates by error streak, then observed latency.
 5. Call the best candidate. On 429, 5xx or timeout, put it in cooldown and try
    the next one.

@@ -24,8 +24,8 @@
   </defs>
 
   <rect x="0" y="0" width="900" height="520" rx="14" fill="#0d1117"/>
-  <text class="title" x="32" y="40">The gate every provider must pass</text>
-  <text class="s" x="32" y="60">Four checks, the same for every request. A free label alone is not enough.</text>
+  <text class="title" x="32" y="40">The free-first gate (default)</text>
+  <text class="s" x="32" y="60">Four checks for the default route. A free label alone is not enough.</text>
 
   <!-- registry -->
   <rect class="card" x="24" y="80" width="240" height="372" rx="12"/>
@@ -103,5 +103,5 @@
   <text class="s" x="670" y="378">No silent overage.</text>
   <text class="s" x="670" y="398">The wallet is untouched.</text>
 
-  <text class="s" x="32" y="484">If every provider is rejected, the request ends with 503 hydra_no_capacity. Queued jobs wait and retry, they do not upgrade to a paid model.</text>
+  <text class="s" x="32" y="484">If every provider is rejected, the request ends with 503 hydra_no_capacity. Queued jobs wait and retry; paid APIs are opt-in and never an automatic upgrade.</text>
 </svg>

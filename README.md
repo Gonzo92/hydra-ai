@@ -4,7 +4,7 @@
 
 **A self-hosted AI hub on hardware you already own.**
 
-One OpenAI-compatible gateway, free-tier models only, and your phone as the remote.
+One gateway for the models you choose: free tiers first, your own local model, and a paid API only if you decide to add one. Your phone is the remote.
 
 [![Status](https://img.shields.io/badge/status-developer%20preview-orange)](#status)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -13,9 +13,10 @@ One OpenAI-compatible gateway, free-tier models only, and your phone as the remo
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%7C%2018-4169E1?logo=postgresql&logoColor=white)](docker-compose.yml)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](android/)
 [![Platforms](https://img.shields.io/badge/host-Linux%20%7C%20Android-2ea44f)](#architecture)
-[![Zero cost](https://img.shields.io/badge/inference%20budget-0%20PLN-black)](#the-zero-cost-rule)
+[![Pricing](https://img.shields.io/badge/pricing-free--first-2ea44f)](#free-first-not-free-only)
+[![Providers](https://img.shields.io/badge/providers-any%20OpenAI--compatible-8957e5)](#free-first-not-free-only)
 
-<img src="docs/img/hosts-and-providers.svg" alt="Any host, any free provider: a Raspberry Pi, an Android phone and a laptop run the same HYDRA gateway, which talks to free cloud providers or to your own local model" width="900" />
+<img src="docs/img/hosts-and-providers.svg" alt="Any host, any provider: a Raspberry Pi, an Android phone and a laptop run the same HYDRA gateway, which talks to free cloud providers, paid APIs you add yourself, or your own local model" width="900" />
 
 <img src="docs/img/hub.png" alt="HYDRA command center on Android" width="280" />
 
@@ -30,20 +31,21 @@ server, the database and a model gateway on a Raspberry Pi, a home server, or
 even an Android phone through Termux. Your phone, tablet or browser becomes the
 client: chat, voice, tasks and a live command center.
 
-It is not a thin wrapper around one vendor. HYDRA keeps a registry of free
-model providers, verifies that their pricing is really zero, routes each
-request to the best healthy one, and fails closed when nothing free is left.
-Point it at a local model on your own hardware and that machine joins the same
-list, with no key and no quota.
-Every key stays on your hardware. No cloud account for the core, no per-token
-bill, no vendor lock-in.
+It is not a thin wrapper around one vendor. HYDRA keeps a registry of model
+providers, verifies which ones are genuinely free, and routes each request to
+the best healthy one. Point it at a local model on your own hardware and that
+machine joins the same list, with no key and no quota. Add a paid API with your
+own key when you want more headroom: it is opt-in, and HYDRA never upgrades to
+it on its own. Every key stays on your hardware. No cloud account for the core,
+no surprise per-token bill, no vendor lock-in.
 
 ## Why it exists
 
 - **Your hardware, your data.** Conversations, keys and usage live in your own
   PostgreSQL, not in someone else's dashboard.
-- **Zero-cost by design.** A hard policy refuses paid models, trial credits and
-  unknown pricing. The runtime inference budget is exactly 0.
+- **Free first, not free only.** The default policy routes only to free tiers
+  and never falls back to a paid model behind your back. Paid APIs stay an
+  explicit opt-in, local models cost only electricity.
 - **One endpoint for everything.** Any OpenAI-compatible client (OpenCode, a
   script, n8n, the bundled app) talks to `POST /v1/chat/completions`.
 - **Portable host.** The same backend runs in Docker on Linux (a Pi, a laptop or a
@@ -53,17 +55,18 @@ bill, no vendor lock-in.
 
 - People who want a private AI assistant without a subscription.
 - Tinkerers with a spare Raspberry Pi, mini PC or old flagship phone.
-- Developers who want one local gateway in front of several free providers.
+- Developers who want one local gateway in front of several providers, free or paid.
 - Anyone who prefers a readable, hackable stack over a managed black box.
 
 ## Features
 
 | Area | What you get |
 | --- | --- |
-| **Gateway** | OpenAI-compatible `/v1`, streaming, model aliases (`hydra-auto`, `hydra-code`, `hydra-reasoning`, `hydra-fast`, `hydra-long-context`, `hydra-vision`) |
-| **Routing** | Health checks, per-provider cooldowns, error-streak ordering, automatic failover |
+| **Gateway** | One `/v1` endpoint that speaks the OpenAI API (the protocol most clients already use), streaming, model aliases (`hydra-auto`, `hydra-code`, `hydra-reasoning`, `hydra-fast`, `hydra-long-context`, `hydra-vision`) |
+| **Routing** | Health checks, per-provider cooldowns, error-streak ordering, automatic failover between free providers |
+| **Free first** | By default only `FREE_VERIFIED` providers with proven zero pricing; unknown plan or overage fails closed |
+| **Paid APIs** | Opt-in only, your own key, never an automatic upgrade or fallback (switch in progress) |
 | **Local models** | Optional Ollama, LM Studio or llama.cpp endpoint on your own hardware or LAN; no key, no quota |
-| **Zero-cost policy** | Only `FREE_VERIFIED` providers with proven zero pricing; unknown plan or overage fails closed |
 | **Assistant** | Conversations, Markdown, history, background tasks, memory, skills, automations |
 | **From the chat** | Schedules, reminders, page watch, news digests, background research, approved n8n workflows |
 | **Voice & media** | Speech-to-text, voice replies, image upload, push notifications |
@@ -109,7 +112,7 @@ call a fixed list of skills.
 The request path in short: `nginx` terminates TLS and proxies `/assistant/api/*`,
 `/admin/api/*` and `/v1/*` to the FastAPI orchestrator. The orchestrator
 authenticates the caller, resolves the model alias, filters the registry by the
-zero-cost policy, tries candidates in order and records every attempt.
+free-first policy, tries candidates in order and records every attempt.
 
 Full details: [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -202,7 +205,7 @@ switches:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `HYDRA_STRICT_ZERO_COST` | `true` | Refuse any model without explicit zero pricing |
+| `HYDRA_STRICT_ZERO_COST` | `true` | Keep the default free-only route; unknown or paid pricing is refused |
 | `HYDRA_ALLOW_RESTRICTED_TERMS` | `false` | Keep providers whose terms restrict commercial use out |
 | `HYDRA_EXECUTION` | `direct` | `direct` calls providers; `litellm` routes through LiteLLM |
 | `HYDRA_SYNTHETIC_ROUTING` | `false` | Let the mock provider join real routing (tests only) |
@@ -230,9 +233,10 @@ curl -s https://<host>:8443/v1/chat/completions \
 Read-only quota data lives at `GET /v1/usage` and needs `HYDRA_USAGE_KEY`; it
 cannot run inference.
 
-## The zero-cost rule
+## Free first, not free only
 
-A provider can serve traffic only when **all** of these are true:
+Out of the box, a provider can serve traffic only when **all** of these are
+true:
 
 - status is `FREE_VERIFIED`;
 - `zero_cost_guaranteed` is true;
@@ -241,15 +245,22 @@ A provider can serve traffic only when **all** of these are true:
 - the provider is not in cooldown and has a key if one is required.
 
 <p align="center">
-  <img src="docs/img/zero-cost-gate.svg" alt="Providers pass four checks; paid and trial providers are rejected, and nothing falls back to a paid model" width="900" />
+  <img src="docs/img/zero-cost-gate.svg" alt="The default gate: four checks, free providers pass, paid and trial ones stay out, and nothing falls back to a paid model" width="900" />
 </p>
 
 If nothing qualifies, a synchronous request returns `503 hydra_no_capacity`
 with the reason per provider. Background jobs stay queued and retry with
 backoff. A "free" label alone is never enough, and catalog prices are never
-rewritten to make a model look free.
+rewritten to make a model look free. That is the default a fresh install runs,
+and it is why HYDRA cannot burn your credit card by accident.
 
-A local model is the one exception, and it is not a cloud provider: it is
+**The project is not closed to paid models.** A paid API with your own key is
+meant to be an explicit opt-in: you pick the model, it never joins
+`hydra-auto`, and it is never used as a fallback when free capacity runs out.
+That switch is the next item on the [roadmap](docs/ROADMAP.md); until it ships,
+the gate stays strict on purpose, because a silent charge is worse than a `503`.
+
+A local model is the other exception, and it is not a cloud provider: it is
 opt-in in `registry/local.yaml`, has no price and no quota, and costs only
 electricity. When that machine is off, HYDRA reports it as unavailable and
 falls back to the free cloud providers.
@@ -295,6 +306,12 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.
 Issues and pull requests are welcome. Please read
 [CONTRIBUTING.md](CONTRIBUTING.md) first. Never commit `.env`, provider keys,
 database dumps or backups.
+
+## Keywords
+
+self-hosted AI, AI gateway, free LLM API, free AI, OpenAI-compatible API,
+Ollama, LM Studio, llama.cpp, local LLM, Groq, OpenRouter, Raspberry Pi,
+Termux, Android AI, home lab, privacy, Kotlin, FastAPI, PostgreSQL, Docker.
 
 ## License
 

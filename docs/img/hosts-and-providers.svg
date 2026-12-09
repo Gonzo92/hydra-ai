@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="600" viewBox="0 0 900 600" role="img" aria-labelledby="title desc">
-  <title id="title">Any host, any free provider, or your own local model</title>
-  <desc id="desc">A Raspberry Pi, an Android phone and a laptop can each run the same HYDRA backend. It routes to free cloud providers or to a local model on your own network.</desc>
+  <title id="title">Any host, any provider, or your own local model</title>
+  <desc id="desc">A Raspberry Pi, an Android phone and a laptop can each run the same HYDRA backend. It routes to free cloud tiers first, to a paid API you add yourself, or to a local model on your own network.</desc>
   <defs>
     <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/>
@@ -26,8 +26,8 @@
   </defs>
 
   <rect class="bg" x="0" y="0" width="900" height="600" rx="14"/>
-  <text class="title" x="32" y="42">Any host. Any free provider.</text>
-  <text class="s" x="32" y="64">Pick the hardware you already own. Use free cloud models, or your own local one.</text>
+  <text class="title" x="32" y="42">Any host. Any provider.</text>
+  <text class="s" x="32" y="64">Pick hardware you already own. Free tiers first, paid only if you add it, or your own local model.</text>
 
   <!-- host cards -->
   <rect class="card" x="32" y="88" width="268" height="184" rx="12"/>
@@ -85,7 +85,7 @@
   <path class="wire" d="M344 388 V406" marker-end="url(#ar)"/>
   <path class="wire" d="M556 388 V406" marker-end="url(#ar)"/>
   <path class="wire" d="M768 388 V406" marker-end="url(#ar)"/>
-  <text class="s" x="238" y="384" text-anchor="middle" fill="#8b949e" font-family="Inter, sans-serif" font-size="10">free cloud · HTTPS only</text>
+  <text class="s" x="238" y="384" text-anchor="middle" fill="#8b949e" font-family="Inter, sans-serif" font-size="10">free tiers + paid opt-in + local</text>
 
   <!-- provider pills -->
   <rect class="pill" x="32" y="410" width="200" height="52" rx="9"/>
@@ -98,10 +98,10 @@
 
   <rect class="pill" x="456" y="410" width="200" height="52" rx="9"/>
   <text class="t" x="476" y="434">OpenRouter</text>
-  <text class="s" x="476" y="451">:free models only</text>
+  <text class="s" x="476" y="451">:free by default</text>
 
   <rect class="pill" x="668" y="410" width="200" height="52" rx="9"/>
-  <text class="t" x="688" y="434">More free providers</text>
+  <text class="t" x="688" y="434">More providers</text>
   <text class="s" x="688" y="451">any OpenAI-compatible</text>
 
   <!-- local model -->

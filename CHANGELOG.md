@@ -5,6 +5,11 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Positioning: free-first, not free-only. Paid APIs are documented as an explicit
+  opt-in and never an automatic fallback; the switch itself is on the roadmap.
+- Discoverability: repository description, topics and README keywords.
+
 ### Added
 - Language switch: English by default, Polish optional.
 - Command center with live host snapshot, queue, usage and latency.

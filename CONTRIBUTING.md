@@ -1,14 +1,15 @@
 # Contributing
 
-Thanks for taking a look. HYDRA is a small project with a strong constraint:
-the runtime inference budget must stay at zero and the code must stay readable.
+Thanks for taking a look. HYDRA is a small project with two strong constraints:
+free tiers come first, and the code must stay readable.
 
 ## Before you start
 
 - Open an issue for anything larger than a bug fix, so the approach is agreed.
 - Keep changes focused. One concern per pull request.
 - Never commit `.env`, `secrets/`, dumps, backups, certificates or API keys.
-- Do not add a dependency that can route to a paid model.
+- Paid cloud models are allowed only as an explicit opt-in: never in the default
+  route, never in `hydra-auto`, never as a fallback.
 
 ## Development setup
 
@@ -50,8 +51,8 @@ them through nginx or any static server and reload the browser.
 - Live end-to-end checks are manual: pair a client, send a prompt, confirm the
   reply, check `/health` on the host.
 
-A change that touches routing or the zero-cost policy needs a test that proves
-a paid or unknown provider is rejected.
+A change that touches routing or the pricing policy needs a test that proves a
+paid or unknown provider cannot be reached by the default route.
 
 ## Commit style
 
@@ -68,7 +69,7 @@ docs: clarify TLS pinning
 - [ ] Tests pass.
 - [ ] No secrets or personal data in the diff.
 - [ ] Documentation updated when behaviour changes.
-- [ ] The change does not introduce a paid or unknown-price path.
+- [ ] The change does not put a paid or unknown-price path into the default route.
 - [ ] Screenshots attached for user-interface changes.
 
 ## License
