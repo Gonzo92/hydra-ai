@@ -4,7 +4,7 @@
 
 **A self-hosted AI hub on hardware you already own.**
 
-Free AI for everyday tasks, running on hardware you already own. Free tiers first, your own local model if you have a spare computer, and a paid API only if you choose one. Your phone is the remote.
+Free AI for everyday tasks, running on hardware you already own. Free tiers first, your own local model if you have a spare computer, and a paid API only if you choose one. Your phone can be the remote, or the hub itself.
 
 [![Status](https://img.shields.io/badge/status-developer%20preview-orange)](#status)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -28,9 +28,20 @@ Free AI for everyday tasks, running on hardware you already own. Free tiers firs
 ## What is HYDRA?
 
 HYDRA turns a small always-on computer into a private AI assistant. It runs the
-server, the database and a model gateway on a Raspberry Pi, a home server, or
-even an Android phone through Termux. Your phone, tablet or browser becomes the
-client: chat, voice, tasks and a live command center.
+server, the database and a model gateway on a Raspberry Pi, a home server, a
+laptop, or an Android phone through Termux.
+
+**Your phone can be either end.** Installed with Termux it is a full host, the
+same backend as the Pi, with the database, the gateway and the admin panel
+running on the phone itself. Installed as the Android app it is the remote.
+Both roles can live on one phone: the hub in Termux, the client app on top,
+and your phone is then a complete, pocket-sized AI hub.
+
+| Hardware you have | What it can run |
+| --- | --- |
+| Raspberry Pi, mini PC, laptop, desktop | Host (Docker Compose) |
+| Android phone | Host (Termux, no root) **and** remote (Android app) |
+| Tablet or any browser | Remote (PWA) |
 
 It is not a thin wrapper around one vendor. HYDRA keeps a registry of model
 providers, verifies which ones are genuinely free, and routes each request to
@@ -169,9 +180,7 @@ hydra/
 ├── registry/       Provider and model definitions (YAML)
 ├── pocket/         Android/Termux host: installer, services, nginx
 ├── scripts/        Deploy, backup, restore, probes, benchmarks
-├── workflows/      n8n flows (optional)
-├── docs/           Architecture, decisions, handover notes
-└── screenshots/    UI captures
+└── docs/           Architecture, install guides and diagrams
 ```
 
 ## Quick start
