@@ -88,7 +88,7 @@ object Lang {
         "Administrator wyłączył tworzenie nowych profili." to "The administrator has disabled creating new profiles.",
         "Administrator wyłączył tworzenie profili." to "The administrator has disabled creating profiles.",
         "Adres serwera" to "Server address",
-        "Adres LAN (http://192.168.x.x:8080) albo nazwa tailnet (https://ts.net)." to "LAN address (http://192.168.x.x:8080) or a tailnet name (https://…ts.net).",
+        "Adres LAN (http://192.168.x.x:8080) albo nazwa tailnet (https://ts.net)." to "LAN address (http://192.168.x.x:8080) or a tailnet name (https://your-host.ts.net).",
         "TLS: bez weryfikacji (tryb LAN)" to "TLS: unverified (LAN mode)",
         "odpowiada" to "responding",
         "Akceptuj certyfikat LAN bez weryfikacji" to "Accept LAN certificate without verification",

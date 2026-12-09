@@ -89,7 +89,7 @@ fun ConnectScreen(vm: AppViewModel) {
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Adres LAN (http://192.168.x.x:8080) albo nazwa tailnet (https://…ts.net).",
+                        "Adres LAN (http://192.168.x.x:8080) albo nazwa tailnet (https://your-host.ts.net).",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Obsidian.Dim,
                     )
