@@ -228,7 +228,7 @@ async function renderOverview(silent) {
 
   $("#pill-health").className = `pill ${healthOk ? "ok" : "warn"}`;
   $("#pill-health").innerHTML = `<i class="dot"></i> ${healthOk ? "nominal" : "degraded"}`;
-  $("#pill-cost").textContent = `API cost ${(ov.api_cost_pln || 0).toFixed(2)} PLN`;
+  $("#pill-cost").textContent = `API cost ${(ov.api_cost_usd || 0).toFixed(4)} USD`;
 
   const providers = (ov.providers || []).filter((p) => p.status === "FREE_VERIFIED" || p.status === "LOCAL");
   $("#page-overview").innerHTML = `
@@ -412,7 +412,7 @@ async function renderMobile() {
 
       <div class="mcp-card wide">
         <div class="mcp-label">Zero-cost policy</div>
-        <div class="mcp-sub">API cost ${(t.api_cost_pln || 0).toFixed(2)} PLN · ${fmtInt(q.policy.routable_models || 0)} routable models · ${fmtInt(q.policy.routable_providers || 0)} providers</div>
+        <div class="mcp-sub">API cost ${(t.api_cost_usd || 0).toFixed(4)} USD · ${fmtInt(q.policy.routable_models || 0)} routable models · ${fmtInt(q.policy.routable_providers || 0)} providers</div>
       </div>
     </div>
   `;
@@ -503,8 +503,9 @@ async function renderModels() {
     <div class="card">
       <h2>Aliases</h2>
       <div class="row wrap">${["hydra-auto","hydra-code","hydra-reasoning","hydra-fast","hydra-long-context","hydra-vision"]
+        .concat(q.policy.strict_zero_cost ? [] : ["hydra-paid"])
         .map((a) => `<code>${esc(a)}</code>`).join("")}</div>
-      <div class="small dim" style="margin-top:10px">Aliases exist only when a verified free model matches the capability. Provider-reported and console-verified limits are shown per model; missing values stay unknown.</div>
+      <div class="small dim" style="margin-top:10px">Free aliases exist only when a verified free model matches the capability. <code>hydra-paid</code> appears only with HYDRA_STRICT_ZERO_COST=false and never joins hydra-auto. Provider-reported and console-verified limits are shown per model; missing values stay unknown.</div>
     </div>
     <div style="height:12px"></div>
     <div class="card">
@@ -537,7 +538,7 @@ async function renderModels() {
               <td class="num mono">${cell(day.tokens_remaining)}</td>
               <td class="mono small">${reset === null || reset === undefined ? '<span class="dim">—</span>' : fmtCountdown(reset)}</td>
               <td><span class="source-chip ${m.limits_source === "unknown" ? "unknown" : m.limits_source === "theoretical" ? "estimated" : "provider"}">${esc(m.limits_source)}</span></td>
-              <td class="num mono small">${m.pricing_input_per_1m === null || m.pricing_input_per_1m === undefined ? "unknown" : m.pricing_input_per_1m} / ${m.pricing_output_per_1m === null || m.pricing_output_per_1m === undefined ? "unknown" : m.pricing_output_per_1m}</td>
+              <td class="num mono small">${m.pricing_input_per_1m === null || m.pricing_input_per_1m === undefined ? "unknown" : m.pricing_input_per_1m} / ${m.pricing_output_per_1m === null || m.pricing_output_per_1m === undefined ? "unknown" : m.pricing_output_per_1m}${m.paid ? ' <span class="tag off">paid, charged per token</span>' : ""}</td>
             </tr>`;
           }).join("") || `<tr><td colspan="11" class="empty">no models registered</td></tr>`}
         </tbody>

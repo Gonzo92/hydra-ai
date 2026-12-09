@@ -43,6 +43,10 @@ CREATE INDEX IF NOT EXISTS request_log_provider_idx ON request_log (provider, ts
 -- Local (own-hardware) traffic stays marked after local.yaml is disabled or removed.
 ALTER TABLE request_log ADD COLUMN IF NOT EXISTS is_local boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS request_log_local_idx ON request_log (is_local, ts DESC);
+-- Explicitly paid traffic and its estimated charge (USD, from provider usage).
+ALTER TABLE request_log ADD COLUMN IF NOT EXISTS is_paid boolean NOT NULL DEFAULT false;
+ALTER TABLE request_log ADD COLUMN IF NOT EXISTS cost_usd double precision;
+CREATE INDEX IF NOT EXISTS request_log_paid_idx ON request_log (is_paid, ts DESC);
 
 CREATE TABLE IF NOT EXISTS task_queue (
     id uuid PRIMARY KEY,

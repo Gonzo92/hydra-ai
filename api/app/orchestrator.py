@@ -62,6 +62,14 @@ def _model_in_cooldown(state: dict | None) -> bool:
 
 PRIORITIES = {"background", "normal", "high", "interactive"}
 
+# hydra-paid is the only alias that may select PAID providers. A pinned model id
+# ("provider/model") is the other explicit request. hydra-auto never counts.
+PAID_ALIAS = "paid"
+
+
+def is_paid_request(alias: str, only: str | None) -> bool:
+    return bool(only) or alias == PAID_ALIAS
+
 
 def stored_key(provider_id: str) -> str | None:
     row = db.fetch_one("SELECT ciphertext FROM provider_keys WHERE provider_id = %s", (provider_id,))
@@ -111,6 +119,11 @@ def candidates_for(alias: str, *, state: dict[str, dict] | None = None,
             include_synthetic = True
     ok: list[Candidate] = []
     rejected: list[dict] = []
+    paid_request = is_paid_request(alias, only)
+    if priority == "background" and not only:
+        # Background work may only reach paid models when pinned to one model;
+        # the hydra-paid alias is not a pin.
+        paid_request = False
     for provider in registry.providers:
         st = state.get(provider.id, {})
         enabled = st.get("enabled", True)
@@ -124,6 +137,7 @@ def candidates_for(alias: str, *, state: dict[str, dict] | None = None,
                 provider, model, db_key=key, enabled=enabled, cooldown=cooldown,
                 model_cooldown=_model_in_cooldown(mstate.get(mkey)),
                 alias=alias, include_synthetic=include_synthetic, exact=bool(only),
+                paid_request=paid_request,
             )
             if allowed:
                 ok.append(Candidate(provider=provider, model=model))
@@ -374,12 +388,13 @@ def _retry_after(resp, text: str) -> float | None:
 
 def _log(request_id: str, alias: str, cand: Candidate | None, status: int | None, ok: bool,
          latency_ms: int, usage: dict | None, stream: bool, client_name: str, error: str | None,
-         priority: str | None = None, user_id: str | None = None) -> None:
+         priority: str | None = None, user_id: str | None = None,
+         cost_usd: float | None = None) -> None:
     usage = usage or {}
     db.execute(
         "INSERT INTO request_log (request_id, alias, provider, model, status, ok, latency_ms, "
-        "prompt_tokens, completion_tokens, total_tokens, tokens_source, stream, client, error, synthetic, priority, user_id, is_local) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        "prompt_tokens, completion_tokens, total_tokens, tokens_source, stream, client, error, synthetic, priority, user_id, is_local, is_paid, cost_usd) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (
             request_id, alias,
             cand.provider.id if cand else None,
@@ -392,6 +407,8 @@ def _log(request_id: str, alias: str, cand: Candidate | None, status: int | None
             priority,
             user_id,
             bool(cand and cand.provider.is_local),
+            bool(cand and cand.provider.is_paid),
+            cost_usd,
         ),
     )
 
@@ -416,6 +433,17 @@ def _usage_or_estimate(data: dict, payload: dict) -> tuple[dict, str]:
     completion = _estimate_tokens(text)
     return ({"prompt_tokens": prompt, "completion_tokens": completion,
              "total_tokens": prompt + completion}, "estimated")
+
+
+def _paid_cost(cand: Candidate, usage: dict | None, tokens_source: str | None) -> float | None:
+    """Estimated USD charge, only for a paid provider and only with real usage.
+
+    Estimated token counts are not a bill, so they never become a logged cost.
+    """
+    if not cand.provider.is_paid or tokens_source != "provider":
+        return None
+    usage = usage or {}
+    return cand.model.cost_usd(usage.get("prompt_tokens"), usage.get("completion_tokens"))
 
 
 # --------------------------------------------------------------------------- sync
@@ -479,7 +507,9 @@ async def complete(payload: dict, alias: str, client_name: str, request_id: str,
                 mark_success(cand.provider.id, elapsed)
                 mark_model_success(cand.provider.id, cand.model.id, elapsed)
                 record_usage(cand.provider.id, actual)
-                _log(request_id, alias, cand, 200, True, elapsed, usage, False, client_name, None, priority, user_id)
+                cost_usd = _paid_cost(cand, usage, tokens_source)
+                _log(request_id, alias, cand, 200, True, elapsed, usage, False, client_name, None, priority, user_id,
+                     cost_usd)
                 data["hydra"] = {
                     "alias": f"hydra-{alias}",
                     "provider": cand.provider.id,
@@ -487,7 +517,10 @@ async def complete(payload: dict, alias: str, client_name: str, request_id: str,
                     "tokens_source": tokens_source,
                     "latency_ms": elapsed,
                     "priority": priority,
-                    "zero_cost": True,
+                    "zero_cost": not cand.provider.is_paid,
+                    "paid": cand.provider.is_paid,
+                    "billing": "paid, charged per token" if cand.provider.is_paid else "free",
+                    "cost_usd": cost_usd,
                 }
                 async with _dedupe_lock:
                     _dedupe[dkey] = (time.monotonic(), data)
@@ -564,10 +597,14 @@ async def stream(payload: dict, alias: str, client_name: str, request_id: str,
             usage: dict = {}
             try:
                 capture_quota(chosen.provider.id, response.headers)
-                # Announce the free route that actually serves this stream.
+                # Announce the route that actually serves this stream.
                 yield (b'data: ' + json.dumps({
                     "hydra": {"provider": chosen.provider.id, "model": chosen.model.id,
-                              "alias": f"hydra-{alias}", "zero_cost": True},
+                              "alias": f"hydra-{alias}",
+                              "zero_cost": not chosen.provider.is_paid,
+                              "paid": chosen.provider.is_paid,
+                              "billing": ("paid, charged per token" if chosen.provider.is_paid
+                                          else "free")},
                 }).encode() + b'\n\n')
                 async for chunk in response.aiter_bytes():
                     yield chunk
@@ -592,8 +629,9 @@ async def stream(payload: dict, alias: str, client_name: str, request_id: str,
                     pass
                 mark_success(chosen.provider.id, elapsed)
                 mark_model_success(chosen.provider.id, chosen.model.id, elapsed)
+                cost_usd = _paid_cost(chosen, usage, "provider" if actual else None)
                 _log(request_id, alias, chosen, 200, True, elapsed, usage or None, True,
-                     client_name, None, priority, user_id)
+                     client_name, None, priority, user_id, cost_usd)
                 try:
                     await context.__aexit__(None, None, None)
                 except Exception:
@@ -606,7 +644,10 @@ async def stream(payload: dict, alias: str, client_name: str, request_id: str,
 
 def available_models() -> dict:
     data: list[dict] = []
-    for cap in ("auto", "code", "reasoning", "fast", "long-context", "vision"):
+    capabilities = ["auto", "code", "reasoning", "fast", "long-context", "vision"]
+    if not settings.strict_zero_cost:
+        capabilities.append(PAID_ALIAS)
+    for cap in capabilities:
         cap_candidates, _ = candidates_for(cap)
         if not cap_candidates:
             continue
@@ -627,4 +668,22 @@ def available_models() -> dict:
             "tools": c.model.tools,
             "vision": c.model.vision,
         })
+    if not settings.strict_zero_cost:
+        # Paid models are invisible until the operator opts in. Once visible they
+        # carry their price and an unambiguous billing marker.
+        paid_candidates, _ = candidates_for(PAID_ALIAS)
+        for c in paid_candidates:
+            data.append({
+                "id": c.litellm_model,
+                "object": "model",
+                "owned_by": c.provider.id,
+                "context": c.model.context,
+                "tools": c.model.tools,
+                "vision": c.model.vision,
+                "pricing_input_per_1m": c.model.pricing_input_per_1m,
+                "pricing_output_per_1m": c.model.pricing_output_per_1m,
+                "paid": True,
+                "billing": "paid, charged per token",
+                "alias": "hydra-paid",
+            })
     return {"object": "list", "data": data}

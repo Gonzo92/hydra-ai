@@ -88,10 +88,10 @@ your own key. It stays opt-in and is never used behind your back.
 | Area | What you get |
 | --- | --- |
 | **Everyday use** | Email drafts, summaries, translation, trip planning, reminders, morning brief, quick research |
-| **Gateway** | One `/v1` endpoint that speaks the OpenAI API (the protocol most clients already use), streaming, model aliases (`hydra-auto`, `hydra-code`, `hydra-reasoning`, `hydra-fast`, `hydra-long-context`, `hydra-vision`) |
+| **Gateway** | One `/v1` endpoint that speaks the OpenAI API (the protocol most clients already use), streaming, model aliases (`hydra-auto`, `hydra-code`, `hydra-reasoning`, `hydra-fast`, `hydra-long-context`, `hydra-vision`, plus `hydra-paid` when explicitly enabled) |
 | **Routing** | Health checks, per-provider cooldowns, error-streak ordering, automatic failover between free providers |
 | **Free first** | By default only `FREE_VERIFIED` providers with proven zero pricing; unknown plan or overage fails closed |
-| **Paid APIs** | Opt-in only, your own key, never an automatic upgrade or fallback (switch in progress) |
+| **Paid APIs** | Opt-in with `HYDRA_STRICT_ZERO_COST=false`: your own key, known per-token price, explicit model pin or `hydra-paid`; never `hydra-auto`, never a fallback, never an unpinned background job |
 | **Local models** | Optional Ollama, LM Studio or llama.cpp endpoint on your own hardware or LAN; no key, no quota |
 | **Assistant** | Conversations, Markdown, history, background tasks, memory, skills, automations |
 | **From the chat** | Schedules, reminders, page watch, news digests, background research, approved n8n workflows |
@@ -231,7 +231,7 @@ switches:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `HYDRA_STRICT_ZERO_COST` | `true` | Keep the default free-only route; unknown or paid pricing is refused |
+| `HYDRA_STRICT_ZERO_COST` | `true` | Keep the default free-only route; unknown pricing and every `PAID` provider are refused. Set `false` to allow an explicit paid opt-in (pinned model or `hydra-paid`). |
 | `HYDRA_ALLOW_RESTRICTED_TERMS` | `false` | Keep providers whose terms restrict commercial use out |
 | `HYDRA_EXECUTION` | `direct` | `direct` calls providers; `litellm` routes through LiteLLM |
 | `HYDRA_SYNTHETIC_ROUTING` | `false` | Let the mock provider join real routing (tests only) |
@@ -280,11 +280,16 @@ backoff. A "free" label alone is never enough, and catalog prices are never
 rewritten to make a model look free. That is the default a fresh install runs,
 and it is why HYDRA cannot burn your credit card by accident.
 
-**The project is not closed to paid models.** A paid API with your own key is
-meant to be an explicit opt-in: you pick the model, it never joins
-`hydra-auto`, and it is never used as a fallback when free capacity runs out.
-That switch is the next item on the [roadmap](docs/ROADMAP.md); until it ships,
-the gate stays strict on purpose, because a silent charge is worse than a `503`.
+**The project is not closed to paid models.** A paid API with your own key is an
+explicit opt-in. Set `HYDRA_STRICT_ZERO_COST=false`, register the provider with
+status `PAID` and known input/output prices per 1M tokens, then pin its model
+(`provider/model`) or call the `hydra-paid` alias. A paid model never joins
+`hydra-auto`, is never used as a fallback when free capacity runs out, and is
+never chosen by an unpinned background job. Unknown or zero pricing is still
+refused, and an empty free pool still returns `503 hydra_no_capacity` instead of
+silently charging you. The admin panel shows the price per 1M tokens and a
+"paid, charged per token" marker; `request_log.cost_usd` keeps an estimate
+whenever the provider reports usage. See [docs/PAID-PROVIDERS.md](docs/PAID-PROVIDERS.md).
 
 A local model is the other exception, and it is not a cloud provider: it is
 opt-in in `registry/local.yaml`, has no price and no quota, and costs only

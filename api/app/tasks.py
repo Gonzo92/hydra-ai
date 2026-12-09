@@ -110,12 +110,14 @@ async def process(task: dict) -> None:
     payload = task["payload"] if isinstance(task["payload"], dict) else json.loads(task["payload"])
     payload = dict(payload)
     priority = payload.pop("_priority", "normal")
+    only = payload.pop("_only", None)
     if payload.get("kind") == "research":
         await _research(task, payload)
         return
     alias = task["alias"] or "auto"
     try:
-        result = await orchestrator.complete(payload, alias, task.get("client") or "queue", str(task["id"]), priority=priority)
+        result = await orchestrator.complete(payload, alias, task.get("client") or "queue", str(task["id"]),
+                                             only=only, priority=priority)
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, dict) else {"error": str(exc.detail)}
         message = json.dumps(detail)[:800]
