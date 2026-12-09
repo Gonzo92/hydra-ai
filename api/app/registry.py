@@ -16,6 +16,10 @@ STATUSES = {
     "REQUIRES_CONFIGURATION",
     "TEMPORARILY_UNAVAILABLE",
     "PAID_BLOCKED",
+    # Explicitly paid: charged per token. Refused while HYDRA_STRICT_ZERO_COST
+    # is true (the default); with it false, only an explicit model pin or the
+    # hydra-paid alias may select these models. Never hydra-auto, never fallback.
+    "PAID",
     # Own hardware (Ollama, LM Studio, llama.cpp). No cloud account, no price,
     # no verification date to expire: the cost is your electricity bill.
     "LOCAL",
@@ -32,6 +36,9 @@ CAPABILITIES = {
     "tools",
     "stt",
     "safety",
+    # Marks models a paid provider may serve through the explicit hydra-paid
+    # alias. hydra-auto never matches this capability.
+    "paid",
 }
 
 PROVENANCE = {
@@ -114,6 +121,32 @@ class ModelEntry:
             and self.pricing_output_per_1m == 0
         )
 
+    @property
+    def paid_pricing_known(self) -> bool:
+        """True only when both per-token prices are present and positive."""
+        return (
+            self.pricing_input_per_1m is not None
+            and self.pricing_output_per_1m is not None
+            and self.pricing_input_per_1m > 0
+            and self.pricing_output_per_1m > 0
+        )
+
+    def cost_usd(self, prompt_tokens: int | None, completion_tokens: int | None) -> float | None:
+        """Estimated charge for one call, or None when it cannot be proven.
+
+        Prices are catalog USD per 1M tokens. Provider-reported token usage is
+        the caller's responsibility; this method only does the arithmetic.
+        """
+        if prompt_tokens is None or completion_tokens is None:
+            return None
+        if self.pricing_input_per_1m is None or self.pricing_output_per_1m is None:
+            return None
+        return round(
+            (int(prompt_tokens) / 1_000_000) * float(self.pricing_input_per_1m)
+            + (int(completion_tokens) / 1_000_000) * float(self.pricing_output_per_1m),
+            6,
+        )
+
 
 @dataclass
 class Provider:
@@ -147,6 +180,11 @@ class Provider:
     def is_local(self) -> bool:
         """True for a provider running on the household's own hardware."""
         return self.status == "LOCAL"
+
+    @property
+    def is_paid(self) -> bool:
+        """True only for a provider explicitly marked paid (charged per token)."""
+        return self.status == "PAID"
 
 
 @dataclass
@@ -417,6 +455,31 @@ class Registry:
             return True, "account_free_no_billing"
         return False, "pricing_unknown"
 
+    def paid_verdict(
+        self,
+        provider: Provider,
+        model: ModelEntry,
+        *,
+        paid_request: bool,
+    ) -> tuple[bool, str]:
+        """Explicit opt-in gate for a PAID provider.
+
+        HYDRA_STRICT_ZERO_COST=true keeps the historical behaviour: paid models
+        are refused outright. With it false, a paid model still needs an explicit
+        request (a pinned model id or the hydra-paid alias), a known positive
+        input and output price, a dashboard-enabled provider and a key. Unknown
+        or zero pricing is always refused, even with the opt-in.
+        """
+        if settings.strict_zero_cost:
+            return False, "status_paid"
+        if not paid_request:
+            return False, "paid_requires_explicit_request"
+        if model.pricing_input_per_1m is None or model.pricing_output_per_1m is None:
+            return False, "paid_pricing_unknown"
+        if model.pricing_input_per_1m <= 0 or model.pricing_output_per_1m <= 0:
+            return False, "paid_pricing_not_positive"
+        return True, "paid_opt_in"
+
     def eligibility(
         self,
         provider: Provider,
@@ -430,25 +493,34 @@ class Registry:
         include_synthetic: bool = False,
         capability: str | None = None,
         exact: bool = False,
+        paid_request: bool = False,
     ) -> tuple[bool, str]:
         if provider.synthetic and not include_synthetic:
             return False, "synthetic_excluded"
         if not enabled:
             return False, "disabled_in_dashboard"
-        if provider.status not in ("FREE_VERIFIED", "LOCAL"):
+        if provider.status not in ("FREE_VERIFIED", "LOCAL", "PAID"):
             return False, f"status_{provider.status.lower()}"
-        # A local model needs no payment method, commercial-use verdict or
-        # account evidence; those rules exist to stop silent cloud charges.
-        if not provider.is_local:
-            if provider.requires_payment_method:
-                return False, "requires_payment_method"
+        if provider.is_paid:
+            # A paid provider owes the customer a price, not a free-plan story.
+            ok, reason = self.paid_verdict(provider, model, paid_request=paid_request)
+            if not ok:
+                return False, reason
             if provider.commercial_use == "restricted" and not settings.allow_restricted_terms:
                 return False, "commercial_use_restricted"
-        ok, reason = self.effective_cost(provider, model)
-        if not ok:
-            return False, reason
-        if provider.zero_cost_model_suffix and not model.id.endswith(provider.zero_cost_model_suffix):
-            return False, "not_a_zero_cost_model_id"
+        else:
+            # A local model needs no payment method, commercial-use verdict or
+            # account evidence; those rules exist to stop silent cloud charges.
+            if not provider.is_local:
+                if provider.requires_payment_method:
+                    return False, "requires_payment_method"
+                if provider.commercial_use == "restricted" and not settings.allow_restricted_terms:
+                    return False, "commercial_use_restricted"
+            ok, reason = self.effective_cost(provider, model)
+            if not ok:
+                return False, reason
+            if provider.zero_cost_model_suffix and not model.id.endswith(provider.zero_cost_model_suffix):
+                return False, "not_a_zero_cost_model_id"
         if model_cooldown:
             return False, "model_cooldown"
         if cooldown:

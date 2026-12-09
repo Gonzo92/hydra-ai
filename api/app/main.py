@@ -195,11 +195,15 @@ async def create_task(request: Request, payload: dict = Body(...)):
     if not isinstance(body.get("messages"), list):
         raise HTTPException(status_code=400, detail="messages[] is required")
     model = str(body.get("model") or payload.get("model") or "hydra-auto")
-    alias, _ = orchestrator.resolve_alias(model)
+    alias, only = orchestrator.resolve_alias(model)
     priority = request.headers.get("x-hydra-priority", "normal").strip().lower()
     if priority not in orchestrator.PRIORITIES:
         priority = "normal"
     body["_priority"] = priority
+    if only:
+        # A queued task must keep an explicit model pin, otherwise a pinned paid
+        # model would silently lose its opt-in when the worker picks it up.
+        body["_only"] = only
     created = tasks.enqueue(body, alias, request.headers.get("x-hydra-client", "api"))
     return JSONResponse(created, status_code=202 if not created.get("deduplicated") else 200)
 
@@ -280,6 +284,7 @@ async def overview(request: Request):
             "id": p.id,
             "name": p.name,
             "status": p.status,
+            "paid": p.is_paid,
             "enabled": st.get("enabled", True),
             "cooldown_until": st["cooldown_until"].isoformat() if st.get("cooldown_until") else None,
             "last_ok": st["last_ok"].isoformat() if st.get("last_ok") else None,
@@ -291,7 +296,8 @@ async def overview(request: Request):
     today = db.fetch_one(
         "SELECT count(*) AS requests, coalesce(sum(total_tokens),0) AS tokens, "
         "avg(latency_ms)::int AS avg_latency, "
-        "count(*) FILTER (WHERE ok = false) AS failures "
+        "count(*) FILTER (WHERE ok = false) AS failures, "
+        "coalesce(sum(cost_usd),0) AS cost_usd "
         "FROM request_log WHERE ts >= date_trunc('day', now()) AND synthetic = false"
     ) or {}
     queued = db.fetch_one("SELECT count(*) AS n FROM task_queue WHERE status = 'queued'") or {"n": 0}
@@ -302,14 +308,18 @@ async def overview(request: Request):
             1 for p in providers_meta
             if p["status"] in ("FREE_VERIFIED", "LOCAL") and p["enabled"]
         ),
+        "paid_providers": sum(
+            1 for p in providers_meta if p["paid"] and p["enabled"]
+        ),
         "providers": providers_meta,
         "eligible_models": len(candidates),
         "requests_today": today.get("requests", 0),
         "tokens_today": int(today.get("tokens") or 0),
         "avg_latency_ms": today.get("avg_latency") or 0,
         "failures_today": today.get("failures", 0),
-        "api_cost_pln": 0.0,
-        "cost_basis": "cloud: verified zero pricing; local: own hardware",
+        "api_cost_usd": float(today.get("cost_usd") or 0.0),
+        "cost_basis": ("cloud: verified zero pricing; local: own hardware; "
+                       "paid: estimated from provider-reported usage and catalog price"),
         "queued_tasks": queued["n"],
         "running_tasks": running["n"],
         "system": {**system.snapshot(), "uptime_text": system.human_uptime(system.uptime_seconds())},
@@ -330,6 +340,8 @@ async def providers(request: Request):
             "id": p.id,
             "name": p.name,
             "status": p.status,
+            "paid": p.is_paid,
+            "billing": "paid, charged per token" if p.is_paid else "free",
             "base_url": p.base_url,
             "auth": p.auth,
             "needs_key": p.needs_key,
@@ -351,6 +363,8 @@ async def providers(request: Request):
                     "vision": m.vision,
                     "pricing_input_per_1m": m.pricing_input_per_1m,
                     "pricing_output_per_1m": m.pricing_output_per_1m,
+                    "paid": p.is_paid,
+                    "billing": "paid, charged per token" if p.is_paid else "free",
                 }
                 for m in p.models
             ],
@@ -444,11 +458,15 @@ async def models(request: Request):
                 p, m, db_key=orchestrator.stored_key(p.id) if p.needs_key else None,
                 enabled=states.get(p.id, {}).get("enabled", True),
                 cooldown=orchestrator._in_cooldown(states.get(p.id)),
+                paid_request=p.is_paid, exact=p.is_paid,
             )
             out.append({
                 "id": f"{p.id}/{m.id}",
                 "provider": p.id,
                 "provider_status": p.status,
+                "paid": p.is_paid,
+                "billing": "paid, charged per token" if p.is_paid else "free",
+                "requires_explicit_model": p.is_paid,
                 "capabilities": m.capabilities,
                 "context": m.context,
                 "tools": m.tools,
@@ -459,8 +477,11 @@ async def models(request: Request):
                 "routable": allowed,
                 "reason": reason,
             })
-    return {"models": out, "aliases": [a for a in ("hydra-auto", "hydra-code", "hydra-reasoning",
-                                                   "hydra-fast", "hydra-long-context", "hydra-vision")]}
+    aliases = ["hydra-auto", "hydra-code", "hydra-reasoning",
+               "hydra-fast", "hydra-long-context", "hydra-vision"]
+    if not settings.strict_zero_cost:
+        aliases.append("hydra-paid")
+    return {"models": out, "aliases": aliases}
 
 
 @app.get("/admin/api/usage")
@@ -495,7 +516,7 @@ async def recent_requests(request: Request, limit: int = 50):
     limit = max(1, min(limit, 200))
     rows = db.fetch_all(
         "SELECT id, ts, alias, provider, model, status, ok, latency_ms, total_tokens, tokens_source, "
-        "stream, client, error, synthetic FROM request_log ORDER BY ts DESC LIMIT %s",
+        "stream, client, error, synthetic, is_paid, cost_usd FROM request_log ORDER BY ts DESC LIMIT %s",
         (limit,),
     )
     for r in rows:
@@ -542,7 +563,7 @@ async def get_settings(request: Request):
         "registry_loaded_at": registry.loaded_at.isoformat() if registry.loaded_at else None,
         "provider_count": len(registry.providers),
         "aliases": ["hydra-auto", "hydra-code", "hydra-reasoning", "hydra-fast",
-                    "hydra-long-context", "hydra-vision"],
+                    "hydra-long-context", "hydra-vision", "hydra-paid"],
         "encryption_available": crypto.available(),
     }
 

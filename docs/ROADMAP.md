@@ -5,9 +5,6 @@ useful next, not by ambition.
 
 ## Now
 
-- Paid providers as an explicit opt-in: add your own key and a paid model that
-  never joins `hydra-auto` and is never used as a fallback. The default stays
-  free-first.
 - Admin pages for users, invites and devices (API exists, UI missing).
 - CA-signed certificate with a SAN for the tailnet address, or one-command
   fingerprint pinning in the client.

@@ -29,6 +29,10 @@ def _availability(provider, state: dict, has_key: bool, routable: bool) -> str:
         return "not_configured"
     if provider.is_local:
         return "up" if routable else "idle"
+    if provider.is_paid:
+        if settings.strict_zero_cost:
+            return "paid_blocked_by_policy"
+        return "paid_opt_in" if routable else "paid_not_ready"
     if provider.status != "FREE_VERIFIED":
         return "not_verified"
     if routable:
@@ -110,6 +114,7 @@ def _model_view(provider, model, state, db_key, mstates) -> dict:
         provider, model, db_key=db_key, enabled=state.get("enabled", True),
         cooldown=orchestrator._in_cooldown(state),
         model_cooldown=orchestrator._model_in_cooldown(mstates.get(f"{provider.id}/{model.id}")),
+        paid_request=provider.is_paid, exact=provider.is_paid,
     )
     usage = quota.usage_for(provider.id, model.id)
     limits = dict(model.limits or {})
@@ -139,6 +144,9 @@ def _model_view(provider, model, state, db_key, mstates) -> dict:
         "quality": model.quality,
         "pricing_input_per_1m": model.pricing_input_per_1m,
         "pricing_output_per_1m": model.pricing_output_per_1m,
+        "paid": provider.is_paid,
+        "billing": "paid, charged per token" if provider.is_paid else "free",
+        "requires_explicit_model": provider.is_paid,
         "limits": limits,
         "limits_source": model.limits_source,
         "shared_group": model.shared_group,
@@ -160,8 +168,10 @@ def _capacity_summary(providers: list[dict]) -> dict:
     unknown_routable: list[str] = []
 
     for p in providers:
-        if p.get("status") == "LOCAL":
+        if p.get("status") in ("LOCAL", "PAID"):
             # Local capacity is the PC's own CPU/GPU, not a provider quota.
+            # Paid capacity is not a free-tier allowance and must not be summed
+            # into a "free" total.
             continue
         if not p["routable"]:
             continue
@@ -212,6 +222,7 @@ def _usage_totals() -> tuple[dict, dict]:
         "coalesce(sum(total_tokens) FILTER (WHERE synthetic = false), 0) AS tokens_24h, "
         "count(*) FILTER (WHERE synthetic = true) AS synthetic_requests_24h, "
         "coalesce(sum(total_tokens) FILTER (WHERE synthetic = true), 0) AS synthetic_tokens_24h, "
+        "coalesce(sum(cost_usd) FILTER (WHERE is_paid = true), 0) AS paid_cost_usd, "
         "count(*) FILTER (WHERE synthetic = false AND ok = false) AS failures_24h "
         "FROM request_log WHERE ts > now() - interval '24 hours' "
         "AND is_local = false"
@@ -250,6 +261,8 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
             "name": provider.name,
             "status": provider.status,
             "synthetic": provider.synthetic,
+            "paid": provider.is_paid,
+            "billing": "paid, charged per token" if provider.is_paid else "free",
             "enabled": state.get("enabled", True),
             "availability": _availability(provider, state, has_key, bool(routable_models)),
             "routable": bool(routable_models),
@@ -298,7 +311,7 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
             "routable_providers": len(routable),
             "routable_models": sum(len(p["routable_models"]) for p in routable),
         },
-        "capacity": _capacity_summary([p for p in providers if p["status"] != "LOCAL"]),
+        "capacity": _capacity_summary([p for p in providers if p["status"] not in ("LOCAL", "PAID")]),
         "totals": {
             "requests_24h": int(totals.get("requests_24h") or 0),
             "tokens_24h": int(totals.get("tokens_24h") or 0),
@@ -307,7 +320,8 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
             "synthetic_tokens_24h": int(totals.get("synthetic_tokens_24h") or 0),
             "queued_tasks": int(tasks.get("queued") or 0),
             "running_tasks": int(tasks.get("running") or 0),
-            "api_cost_pln": 0.0,
+            "api_cost_usd": float(totals.get("paid_cost_usd") or 0.0),
+            "cost_basis": "estimated from provider-reported usage and catalog price",
         },
         "local": {
             "providers": local_ids,
@@ -324,5 +338,6 @@ def build_usage_payload(include_synthetic: bool = False) -> dict:
             "Synthetic traffic is counted separately and excluded from real totals.",
             "Local (own-hardware) traffic is excluded from cloud totals and reported under 'local'.",
             "Per-model console limits are not summed into a guaranteed aggregate because quota sharing is unverified.",
+            "Paid traffic is marked in request_log and cost_usd is an estimate from provider-reported usage and the catalog price, never a bill.",
         ],
     }
