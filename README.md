@@ -15,7 +15,7 @@ Free AI for everyday tasks, running on hardware you already own. Free tiers firs
 [![Platforms](https://img.shields.io/badge/host-Linux%20%7C%20Android-2ea44f)](#architecture)
 [![Pricing](https://img.shields.io/badge/pricing-free%20first-2ea44f)](#free-first-not-free-only)
 [![Card](https://img.shields.io/badge/credit%20card-not%20required-2ea44f)](#free-ai-for-everyday-things)
-[![Providers](https://img.shields.io/badge/providers-any%20OpenAI--compatible-8957e5)](#free-first-not-free-only)
+[![Providers](https://img.shields.io/badge/providers-Groq%20%7C%20Google%20%7C%20OpenRouter%20%7C%20local%20%7C%20paid%20opt--in-8957e5)](#free-first-not-free-only)
 
 <img src="docs/img/hosts-and-providers.svg" alt="Any host, any provider: a Raspberry Pi, an Android phone and a laptop run the same HYDRA gateway, which talks to free cloud providers, paid APIs you add yourself, or your own local model" width="900" />
 
