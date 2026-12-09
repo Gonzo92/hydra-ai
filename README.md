@@ -4,7 +4,7 @@
 
 **A self-hosted AI hub on hardware you already own.**
 
-One gateway for the models you choose: free tiers first, your own local model, and a paid API only if you decide to add one. Your phone is the remote.
+Free AI for everyday tasks, running on hardware you already own. Free tiers first, your own local model if you have a spare computer, and a paid API only if you choose one. Your phone is the remote.
 
 [![Status](https://img.shields.io/badge/status-developer%20preview-orange)](#status)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -13,7 +13,8 @@ One gateway for the models you choose: free tiers first, your own local model, a
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%7C%2018-4169E1?logo=postgresql&logoColor=white)](docker-compose.yml)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](android/)
 [![Platforms](https://img.shields.io/badge/host-Linux%20%7C%20Android-2ea44f)](#architecture)
-[![Pricing](https://img.shields.io/badge/pricing-free--first-2ea44f)](#free-first-not-free-only)
+[![Pricing](https://img.shields.io/badge/pricing-free%20first-2ea44f)](#free-first-not-free-only)
+[![Card](https://img.shields.io/badge/credit%20card-not%20required-2ea44f)](#free-ai-for-everyday-things)
 [![Providers](https://img.shields.io/badge/providers-any%20OpenAI--compatible-8957e5)](#free-first-not-free-only)
 
 <img src="docs/img/hosts-and-providers.svg" alt="Any host, any provider: a Raspberry Pi, an Android phone and a laptop run the same HYDRA gateway, which talks to free cloud providers, paid APIs you add yourself, or your own local model" width="900" />
@@ -39,6 +40,27 @@ own key when you want more headroom: it is opt-in, and HYDRA never upgrades to
 it on its own. Every key stays on your hardware. No cloud account for the core,
 no surprise per-token bill, no vendor lock-in.
 
+## Free AI for everyday things
+
+HYDRA is for the person who wants a capable assistant without another
+subscription. Rewrite an email, summarise a long article, translate a
+paragraph, plan a weekend, set a reminder, ask for a morning brief: the kind of
+small daily jobs where a paid plan is hard to justify.
+
+- **No card, no trial clock.** The default route only uses providers whose free
+  tier is really free. Nothing expires after 14 days and nothing bills you when
+  a limit is reached.
+- **Free keys you probably already qualify for.** Groq, Google AI Studio,
+  OpenRouter's `:free` models and Pollinations all have free tiers; the admin
+  panel holds the keys, encrypted on your host.
+- **Or no cloud at all.** A small local model (Ollama, LM Studio, llama.cpp) on
+  the same machine or another PC in your network costs only electricity.
+- **One chat for everything.** The PWA and the Android app use the same host, so
+  the same conversation is there on your phone, tablet and laptop.
+
+If you later want a bigger model for a hard task, you can add a paid API with
+your own key. It stays opt-in and is never used behind your back.
+
 ## Why it exists
 
 - **Your hardware, your data.** Conversations, keys and usage live in your own
@@ -53,15 +75,19 @@ no surprise per-token bill, no vendor lock-in.
 
 ## Who it is for
 
-- People who want a private AI assistant without a subscription.
-- Tinkerers with a spare Raspberry Pi, mini PC or old flagship phone.
-- Developers who want one local gateway in front of several providers, free or paid.
-- Anyone who prefers a readable, hackable stack over a managed black box.
+- Anyone who wants free AI for simple daily tasks and does not want to pay per
+  token or subscribe.
+- People with a spare Raspberry Pi, mini PC, old laptop or old flagship phone
+  that can stay on at home.
+- Privacy-minded users who would rather keep conversations on their own disk.
+- Developers who want one local gateway in front of several providers, free or
+  paid.
 
 ## Features
 
 | Area | What you get |
 | --- | --- |
+| **Everyday use** | Email drafts, summaries, translation, trip planning, reminders, morning brief, quick research |
 | **Gateway** | One `/v1` endpoint that speaks the OpenAI API (the protocol most clients already use), streaming, model aliases (`hydra-auto`, `hydra-code`, `hydra-reasoning`, `hydra-fast`, `hydra-long-context`, `hydra-vision`) |
 | **Routing** | Health checks, per-provider cooldowns, error-streak ordering, automatic failover between free providers |
 | **Free first** | By default only `FREE_VERIFIED` providers with proven zero pricing; unknown plan or overage fails closed |
@@ -309,9 +335,11 @@ database dumps or backups.
 
 ## Keywords
 
-self-hosted AI, AI gateway, free LLM API, free AI, OpenAI-compatible API,
-Ollama, LM Studio, llama.cpp, local LLM, Groq, OpenRouter, Raspberry Pi,
-Termux, Android AI, home lab, privacy, Kotlin, FastAPI, PostgreSQL, Docker.
+free AI, free AI assistant, free ChatGPT alternative, ChatGPT alternative
+without subscription, no credit card AI, self-hosted AI, AI gateway, free LLM
+API, OpenAI-compatible API, Ollama, LM Studio, llama.cpp, local LLM, Groq,
+OpenRouter, Raspberry Pi, Termux, Android AI, home lab, privacy, Kotlin,
+FastAPI, PostgreSQL, Docker.
 
 ## License
 
