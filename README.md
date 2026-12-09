@@ -182,7 +182,7 @@ Requirements: Raspberry Pi 5 (8 GB recommended) or any x86/arm64 Linux,
 64-bit OS, Docker with Compose v2, about 14 GB free.
 
 ```bash
-git clone <your-repo-url> hydra
+git clone https://github.com/Gonzo92/hydra-ai.git hydra
 cd hydra
 sudo -v && bash scripts/deploy.sh     # generates .env, secrets, TLS, starts stack
 cat secrets/admin-password.txt        # first admin login
@@ -199,7 +199,7 @@ no root.
 
 ```bash
 pkg update && pkg install proot-distro postgresql openssh
-git clone <your-repo-url> ~/hydra && cd ~/hydra
+git clone https://github.com/Gonzo92/hydra-ai.git ~/hydra && cd ~/hydra
 bash pocket/install.sh
 bash pocket/start.sh
 curl -k https://127.0.0.1:8443/healthz

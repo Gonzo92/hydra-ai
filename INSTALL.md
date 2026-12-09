@@ -25,7 +25,7 @@ Windows is not supported on purpose: the host layer is Linux or Android.
 ### Steps
 
 ```bash
-git clone <your-repo-url> /opt/hydra
+git clone https://github.com/Gonzo92/hydra-ai.git /opt/hydra
 cd /opt/hydra
 sudo -v && bash scripts/deploy.sh
 ```
@@ -105,7 +105,7 @@ a Debian PRoot container, supervised by runit.
 ```bash
 pkg update
 pkg install proot-distro postgresql openssh git
-git clone <your-repo-url> ~/hydra
+git clone https://github.com/Gonzo92/hydra-ai.git ~/hydra
 cd ~/hydra
 bash pocket/install.sh
 bash pocket/start.sh
