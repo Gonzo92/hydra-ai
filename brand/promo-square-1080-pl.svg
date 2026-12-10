@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="1080" height="1080" role="img" aria-label="HYDRA promo square 1080 PL">
+<defs>
+  <linearGradient id="acc" x1="0.1" y1="0" x2="0.9" y2="1">
+    <stop offset="0" stop-color="#5BF3B6"/><stop offset="0.55" stop-color="#25D9B4"/><stop offset="1" stop-color="#7C8CFF"/>
+  </linearGradient>
+  <linearGradient id="accDark" x1="0.1" y1="0" x2="0.9" y2="1">
+    <stop offset="0" stop-color="#0E9E77"/><stop offset="0.55" stop-color="#0D8A80"/><stop offset="1" stop-color="#3A56D4"/>
+  </linearGradient>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#101D31"/><stop offset="1" stop-color="#060B14"/>
+  </linearGradient>
+  <radialGradient id="glowA" cx="0.5" cy="0.5" r="0.5">
+    <stop offset="0" stop-color="#25D9B4" stop-opacity="0.20"/><stop offset="1" stop-color="#25D9B4" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="glowB" cx="0.5" cy="0.5" r="0.5">
+    <stop offset="0" stop-color="#7C8CFF" stop-opacity="0.18"/><stop offset="1" stop-color="#7C8CFF" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<rect width="1080" height="1080" fill="url(#bg)"/><circle cx="160" cy="240" r="520" fill="url(#glowA)"/><circle cx="980" cy="900" r="520" fill="url(#glowB)"/><g transform="translate(390 92) scale(0.5859375)"><rect width="512" height="512" rx="115" fill="#0B1524"/><g stroke="url(#acc)" stroke-width="30" stroke-linecap="round" opacity="0.9"><line x1="256" y1="256" x2="150" y2="150"/><line x1="256" y1="256" x2="362" y2="150"/><line x1="256" y1="256" x2="150" y2="362"/><line x1="256" y1="256" x2="362" y2="362"/></g><g fill="#0B1524" stroke="url(#acc)" stroke-width="23"><circle cx="130" cy="130" r="39"/><circle cx="382" cy="130" r="39"/><circle cx="130" cy="382" r="39"/><circle cx="382" cy="382" r="39"/></g><circle cx="256" cy="256" r="70" fill="url(#acc)"/><circle cx="256" cy="256" r="26" fill="#0B1524"/></g><text x="540" y="500" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="104" font-weight="700" letter-spacing="8" fill="#F2F7F5" text-anchor="middle">HYDRA</text><rect x="470" y="536" width="140" height="4" rx="2" fill="url(#acc)"/><text x="540" y="610" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="42" font-weight="600" letter-spacing="0" fill="#8FE9CB" text-anchor="middle">Darmowe AI do codziennych zadań</text><text x="540" y="662" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="29" font-weight="400" letter-spacing="0" fill="#A9B7C6" text-anchor="middle">Na sprzęcie, który już masz</text><g><rect x="229.1" y="714" width="156.3" height="54" rx="27.0" fill="#0E1A2A" stroke="#26384F"/><text x="307.3" y="749.4" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="24" font-weight="600" fill="#A9B7C6" text-anchor="middle">Bez karty</text></g><g><rect x="399.4" y="714" width="231.2" height="54" rx="27.0" fill="#0E1A2A" stroke="#26384F"/><text x="515.0" y="749.4" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="24" font-weight="600" fill="#A9B7C6" text-anchor="middle">Bez subskrypcji</text></g><g><rect x="644.6" y="714" width="206.2" height="54" rx="27.0" fill="#0E1A2A" stroke="#26384F"/><text x="747.8" y="749.4" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="24" font-weight="600" fill="#A9B7C6" text-anchor="middle">Własny serwer</text></g><text x="540" y="856" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="26" font-weight="600" letter-spacing="0" fill="#8E9BFF" text-anchor="middle">Groq  ·  Google AI Studio  ·  OpenRouter  ·  model lokalny</text><text x="540" y="1000" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="25" font-weight="400" letter-spacing="0" fill="#7F8DA0" text-anchor="middle">github.com/Gonzo92/hydra-ai</text></svg>

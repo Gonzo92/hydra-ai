@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HYDRA — free AI on hardware you already own</title>
+<meta name="description" content="HYDRA turns a Raspberry Pi, laptop or Android phone into a private AI hub. Free provider tiers first, a local model if you have one, paid APIs only if you choose.">
+<meta property="og:title" content="HYDRA — free AI on hardware you already own">
+<meta property="og:description" content="Self-hosted AI hub for everyday tasks. Free tiers first, local model, paid only if you choose.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gonzo92.github.io/hydra-ai/">
+<meta property="og:image" content="https://gonzo92.github.io/hydra-ai/img/github-social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#060B14">
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/logo-512.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="site-head">
+  <div class="wrap head-in">
+    <a class="brand" href="#top"><img src="img/logo.svg" alt="">HYDRA</a>
+    <nav class="nav">
+      <a href="#what">What it does</a>
+      <a href="#providers">Providers</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="head-cta" href="https://github.com/Gonzo92/hydra-ai">GitHub <span aria-hidden="true">↗</span></a>
+  </div>
+</header>
+
+<main id="top">
+
+<div class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="eyebrow"><span class="dot"></span>Self-hosted · Free first · MIT</span>
+      <h1>Your own AI hub, <br>on <span class="accent">hardware you already own</span>.</h1>
+      <p class="hero-lead">
+        HYDRA turns a Raspberry Pi, an old laptop or an Android phone into a private
+        assistant. <strong>Free provider tiers first</strong>, a local model if you have
+        the hardware, and a paid API only if you pick one yourself.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#install">Install in five minutes</a>
+        <a class="btn btn-ghost" href="https://github.com/Gonzo92/hydra-ai">View on GitHub</a>
+      </div>
+      <div class="hero-meta">
+        <span><span class="dot"></span>No card, no trial clock</span>
+        <span><span class="dot"></span>Docker or Termux</span>
+        <span><span class="dot"></span>Android app + PWA</span>
+      </div>
+
+      <div class="hosts">
+        <div class="host"><b>Raspberry Pi, mini PC, laptop</b><span>Host with Docker Compose</span></div>
+        <div class="host"><b>Android phone</b><span>Host in Termux and remote in the app</span></div>
+        <div class="host"><b>Tablet or browser</b><span>Remote, nothing to install</span></div>
+      </div>
+    </div>
+
+    <div class="hero-shot">
+      <div>
+        <div class="phone"><img src="img/hub.png" alt="HYDRA command center running on an Android phone"></div>
+        <div class="phone-cap">Command center on Android</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="wrap"><div class="hr"></div></div>
+
+<section id="what">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-kicker">What it does</div>
+      <h2>One small server for the AI jobs you actually have</h2>
+      <p>Not another wrapper around one vendor. HYDRA keeps a registry of providers,
+        checks which ones are genuinely free, and sends each request to a healthy one.</p>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v14H4z"/><path d="M4 9h16"/></svg></div>
+        <h3>Everyday tasks</h3>
+        <p>Rewrite an email, summarise a long article, translate a paragraph, plan a weekend,
+          set a reminder, ask for a morning brief.</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></div>
+        <h3>One endpoint for everything</h3>
+        <p>Any OpenAI-compatible client talks to <code>/v1/chat/completions</code>:
+          streaming, model aliases, one key on your side.</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h6l2-6 3 12 2-6h3"/></svg></div>
+        <h3>Free-first routing</h3>
+        <p>Health checks, cooldowns and failover between free providers. Unknown pricing
+          fails closed instead of quietly billing you.</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg></div>
+        <h3>Your data stays home</h3>
+        <p>Conversations, keys and usage live in your own PostgreSQL. Provider keys are
+          encrypted on your host, not in someone else's dashboard.</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h7"/></svg></div>
+        <h3>Build from the chat</h3>
+        <p>Schedules, reminders, page watch, news digests, background research and
+          approved n8n workflows, all asked for in plain words.</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></div>
+        <h3>Phone in both roles</h3>
+        <p>Termux makes the phone a full host: database, gateway and admin panel on the
+          device. The Android app on top is the remote. No root.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="providers">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-kicker">Providers</div>
+      <h2>Free tiers first, local models welcome, paid only on request</h2>
+      <p>Bring keys for the free tiers you already qualify for. Add a local model and it
+        joins the same list with no key and no quota. A paid API is explicit opt-in and is
+        never used as a silent fallback.</p>
+    </div>
+
+    <div class="prov">
+      <div class="prov-item"><div><b>Groq</b><small>fast free tier</small></div><span class="tag tag-free">Free</span></div>
+      <div class="prov-item"><div><b>Google AI Studio</b><small>free tier</small></div><span class="tag tag-free">Free</span></div>
+      <div class="prov-item"><div><b>OpenRouter</b><small><code>:free</code> models</small></div><span class="tag tag-free">Free</span></div>
+      <div class="prov-item"><div><b>Pollinations</b><small>free endpoint</small></div><span class="tag tag-free">Free</span></div>
+      <div class="prov-item"><div><b>Ollama · LM Studio · llama.cpp</b><small>your hardware, electricity only</small></div><span class="tag tag-local">Local</span></div>
+      <div class="prov-item"><div><b>Any OpenAI-compatible API</b><small>your key, exact model, known price</small></div><span class="tag tag-paid">Opt-in</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap split">
+    <div class="diagram">
+      <img src="img/architecture.svg" alt="Clients talk to one host, which talks to free providers, a local model, or a paid API you added">
+    </div>
+    <div>
+      <div class="sec-kicker">How it fits</div>
+      <h2>One host, one gate, many models</h2>
+      <ul class="ticks">
+        <li><span class="tick"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></span><span><b>Host stays yours.</b> A Pi, mini PC, laptop or phone runs the API, the database and the admin panel.</span></li>
+        <li><span class="tick"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></span><span><b>Clients are thin.</b> The PWA or the Android app connect to the same host, so one conversation follows you between devices.</span></li>
+        <li><span class="tick"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></span><span><b>The gate decides.</b> Verified free providers by default, local model when configured, paid only when you name it.</span></li>
+        <li><span class="tick"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></span><span><b>Remote access without exposure.</b> Keep it on your LAN or reach it through Tailscale, with a self-signed certificate.</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-kicker">Install</div>
+      <h2>Two host paths, one codebase</h2>
+      <p>Linux uses Docker Compose. Android uses Termux and a Debian container, no root.
+        Both run the same backend, so a guide written for one applies to the other.</p>
+    </div>
+
+    <div class="install-grid">
+      <div class="term">
+        <div class="term-head"><b>Linux host</b><span>Pi, mini PC, laptop</span>
+          <button class="copy" data-copy="linux">Copy</button></div>
+        <pre id="cmd-linux"><span class="cm"># needs Docker 24+ and Compose v2</span>
+git clone https://github.com/Gonzo92/hydra-ai.git /opt/hydra
+cd /opt/hydra
+sudo -v &amp;&amp; bash scripts/deploy.sh
+
+<span class="cm"># then open https://&lt;host&gt;:8443/</span>
+curl -k https://127.0.0.1:8443/healthz</pre>
+      </div>
+      <div class="term">
+        <div class="term-head"><b>Android host</b><span>Termux, no root</span>
+          <button class="copy" data-copy="android">Copy</button></div>
+        <pre id="cmd-android"><span class="cm"># Android 12+, Termux from F-Droid</span>
+pkg update
+pkg install proot-distro postgresql openssh git
+git clone https://github.com/Gonzo92/hydra-ai.git ~/hydra
+cd ~/hydra
+bash pocket/install.sh
+bash pocket/start.sh</pre>
+      </div>
+    </div>
+    <p class="step-note">The admin password is written to <code>secrets/admin-password.txt</code>.
+      Add provider keys in <b>Providers</b>, create an invite code in <b>Enrollment</b>, and pair the app.
+      Full details in <a href="https://github.com/Gonzo92/hydra-ai/blob/main/INSTALL.md">INSTALL.md</a>.</p>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-kicker">FAQ</div>
+      <h2>Fair questions</h2>
+    </div>
+
+    <div class="faq">
+      <details open>
+        <summary>Is it really free?</summary>
+        <p>The software is MIT and runs on hardware you already have. The default route only
+          uses providers whose free tier is genuinely free, so there is no card and no trial
+          clock. A local model costs electricity. You only pay if you deliberately add a paid
+          API key and ask for that model.</p>
+      </details>
+      <details>
+        <summary>Can my phone be the hub, not just the remote?</summary>
+        <p>Yes. With Termux the phone runs the same backend as a Pi: PostgreSQL, the gateway
+          and the admin panel, no root. The Android app can run on that same phone, so the
+          hub sits in your pocket and the app talks to it over localhost.</p>
+      </details>
+      <details>
+        <summary>What happens to my conversations and keys?</summary>
+        <p>They stay in your PostgreSQL on your host. Provider keys are encrypted with a
+          secret that never leaves the machine. There is no cloud account for the core and no
+          telemetry call home.</p>
+      </details>
+      <details>
+        <summary>What if a free provider runs out of quota?</summary>
+        <p>HYDRA moves the request to the next healthy free provider. If none is left it
+          returns <code>503 hydra_no_capacity</code> instead of silently charging a paid model.</p>
+      </details>
+      <details>
+        <summary>Can I use it with OpenCode, n8n or my own scripts?</summary>
+        <p>Yes. The gateway speaks the OpenAI chat-completions API, so anything that accepts a
+          base URL and an API key works. Model aliases like <code>hydra-auto</code> and
+          <code>hydra-code</code> pick the right provider for you.</p>
+      </details>
+      <details>
+        <summary>Does it support Windows as a host?</summary>
+        <p>Not on purpose: the host layer is Linux or Android. Windows can still use the web
+          app in a browser, and the source runs in WSL if you know your way around Docker.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="tight">
+  <div class="wrap">
+    <div class="final">
+      <div>
+        <h2>Give an old computer a useful job.</h2>
+        <p>Clone the repo, run one script, open the panel. Takes about five minutes.</p>
+      </div>
+      <div class="cta-row" style="margin-top:0">
+        <a class="btn btn-primary" href="https://github.com/Gonzo92/hydra-ai">Get HYDRA on GitHub</a>
+        <a class="btn btn-ghost" href="https://github.com/Gonzo92/hydra-ai/blob/main/INSTALL.md">Read the install guide</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap foot-grid">
+    <div class="foot-brand"><img src="img/logo.svg" alt=""> HYDRA · MIT · developer preview</div>
+    <div class="foot-links">
+      <a href="https://github.com/Gonzo92/hydra-ai">GitHub</a>
+      <a href="https://github.com/Gonzo92/hydra-ai/blob/main/INSTALL.md">Install</a>
+      <a href="https://github.com/Gonzo92/hydra-ai/blob/main/ARCHITECTURE.md">Architecture</a>
+      <a href="https://github.com/Gonzo92/hydra-ai/blob/main/docs/PAID-PROVIDERS.md">Paid providers</a>
+      <a href="https://github.com/Gonzo92/hydra-ai/blob/main/SECURITY.md">Security</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+document.querySelectorAll('.copy').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var block = document.getElementById('cmd-' + btn.dataset.copy);
+    var text = block.innerText;
+    navigator.clipboard.writeText(text).then(function () {
+      btn.textContent = 'Copied';
+      setTimeout(function () { btn.textContent = 'Copy'; }, 1600);
+    });
+  });
+});
+</script>
+</body>
+</html>

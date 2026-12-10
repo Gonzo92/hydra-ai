@@ -9,6 +9,7 @@
 Free AI for everyday tasks, running on hardware you already own. Free tiers first (Groq, Google AI Studio, OpenRouter `:free`, Pollinations), your own local model if you have a spare computer, and a paid API only if you choose one. Not tied to one vendor: any OpenAI-compatible provider works. Your phone can be the remote, or the hub itself.
 
 [![Status](https://img.shields.io/badge/status-developer%20preview-orange)](#status)
+[![Website](https://img.shields.io/badge/website-live-2ea44f)](https://gonzo92.github.io/hydra-ai/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](api/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi&logoColor=white)](api/)
@@ -342,6 +343,8 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.
 - [SECURITY.md](SECURITY.md): hardening and residual risks
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to run tests and send changes
 - [CHANGELOG.md](CHANGELOG.md): release notes
+- [brand/](brand/): logo files, promo graphics and the short brand guide
+- Website: https://gonzo92.github.io/hydra-ai/
 
 ## Contributing
 
