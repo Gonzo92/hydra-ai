@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/img/logo.svg" alt="HYDRA logo: one hub with four provider connections" width="104" />
+
 # HYDRA
 
 **A self-hosted AI hub on hardware you already own.**
