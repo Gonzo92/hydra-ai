@@ -58,6 +58,6 @@ use the darker gradient from `mark-light.svg` (`#0E9E77` → `#3A56D4`).
 
 ## Re-rendering
 
-`build.py` in the working folder generated every file from the shared SVG code. Any SVG
-opens in a browser; export a PNG at the size you need, or screenshot it at that size for
-an exact match.
+Every JPG has its SVG source next to it: open the SVG in a browser, change the text or
+layout, and export a PNG at the size you need. Nothing here was drawn in a raster editor,
+so text stays sharp at any size.
