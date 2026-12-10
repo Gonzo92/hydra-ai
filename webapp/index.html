@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pl">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -12,13 +12,17 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/icon.svg" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=5" />
 </head>
 <body>
   <div class="offline" id="offline">offline · ostatni stan z pamięci</div>
 
   <div class="login hidden" id="onboarding">
     <div class="login-card">
+      <div class="lang-switch" data-i18n-skip>
+        <button type="button" data-lang-set="en" aria-pressed="true">English</button>
+        <button type="button" data-lang-set="pl" aria-pressed="false">Polski</button>
+      </div>
       <div class="sphere" style="width:190px">
         <svg viewBox="0 0 200 200" aria-hidden="true">
           <g fill="none" stroke="#e9ecef" stroke-width="0.7" opacity="0.7">
@@ -47,6 +51,10 @@
   </div>
   <div class="login" id="login">
     <form class="login-card" id="login-form">
+      <div class="lang-switch" data-i18n-skip>
+        <button type="button" data-lang-set="en" aria-pressed="true">English</button>
+        <button type="button" data-lang-set="pl" aria-pressed="false">Polski</button>
+      </div>
       <div class="sphere" style="width:180px">
         <svg viewBox="0 0 200 200" aria-hidden="true">
           <g fill="none" stroke="#e9ecef" stroke-width="0.7" opacity="0.7">
@@ -277,9 +285,15 @@
         <div class="topbar"><div class="brand"><span class="brand-name">USTAWIENIA</span></div></div>
         <div class="scroll">
           <div class="center">
+            <div class="section-label">Język aplikacji</div>
+            <div class="lang-switch" data-i18n-skip style="justify-content:flex-start;margin-bottom:6px">
+              <button type="button" data-lang-set="en" aria-pressed="true">English</button>
+              <button type="button" data-lang-set="pl" aria-pressed="false">Polski</button>
+            </div>
+            <div class="row-sub" style="margin-bottom:14px">English / Polski · zapamiętywane w tej przeglądarce</div>
             <div class="section-label">Model domyślny</div>
             <select id="set-model"></select>
-            <div class="section-label">Język</div>
+            <div class="section-label">Język odpowiedzi asystenta</div>
             <select id="set-lang"><option value="pl">Polski</option><option value="en">English</option></select>
             <div class="section-label">Zachowanie</div>
             <textarea id="set-behavior" rows="3" placeholder="Np. odpowiadaj krótko, po polsku"></textarea>
@@ -287,7 +301,7 @@
             <div class="row-sub" style="margin-bottom:8px">procent dziennej kwoty chroniony przed zadaniami w tle</div>
             <input id="set-reserve" type="number" min="0" max="90" step="5" />
             <div class="section-label">Konto</div>
-            <div class="row-item"><div class="row-main"><div class="row-title">Sesja</div><div class="row-sub" id="set-session">—</div></div>
+            <div class="row-item"><div class="row-main"><div class="row-title" data-i18n>Sesja</div><div class="row-sub" id="set-session">—</div></div>
               <button class="pill" data-action="logout">Wyloguj</button></div>
             <div class="section-label">Pamięć i ekstrakcja</div>
             <label class="hstack" style="gap:8px;color:var(--muted);font-size:13px"><input type="checkbox" id="set-autoextract" style="width:auto" /> automatyczna ekstrakcja pamięci</label>
@@ -307,6 +321,7 @@
 
   <div id="toast"></div>
   <div id="sheet"></div>
-  <script src="app.js"></script>
+  <script src="i18n.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

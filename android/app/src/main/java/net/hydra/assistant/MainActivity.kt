@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +38,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import net.hydra.assistant.ui.ChatListScreen
 import net.hydra.assistant.ui.AdminScreen
+import net.hydra.assistant.ui.AppLang
+import net.hydra.assistant.ui.Lang
+import net.hydra.assistant.ui.loadLang
+import net.hydra.assistant.ui.saveLang
+import net.hydra.assistant.ui.Text
 import net.hydra.assistant.ui.AutomationsScreen
 import net.hydra.assistant.ui.ChatScreen
 import net.hydra.assistant.ui.ConnectScreen
@@ -61,6 +65,7 @@ class MainActivity : ComponentActivity() {
                 .launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         net.hydra.assistant.notify.NativeNotifications.ensureChannels(this)
+        Lang.current = loadLang(this)
         if (net.hydra.assistant.widget.WidgetUpdater.needsRefresh(this)) {
             net.hydra.assistant.widget.WidgetUpdater.refresh(this)
         }
@@ -79,7 +84,13 @@ class MainActivity : ComponentActivity() {
                         .background(Obsidian.Bg)
                         .windowInsetsPadding(WindowInsets.safeDrawing)
                 ) {
-                    HydraRoot(initialTab = if (intent.getStringExtra("hydra_open") == "automations") Tab.AUTOMATIONS else Tab.HOME)
+                    HydraRoot(
+                        initialTab = if (intent.getStringExtra("hydra_open") == "automations") Tab.AUTOMATIONS else Tab.HOME,
+                        onLanguageChange = { picked ->
+                            Lang.current = picked
+                            saveLang(this@MainActivity, picked)
+                        },
+                    )
                 }
             }
         }
@@ -91,6 +102,7 @@ enum class Tab { HOME, CHATS, AUTOMATIONS, SETTINGS }
 @Composable
 private fun HydraRoot(
     initialTab: Tab = Tab.HOME,
+    onLanguageChange: (AppLang) -> Unit = {},
     vm: AppViewModel = viewModel(),
 ) {
     var tab by remember { mutableStateOf(initialTab) }
@@ -188,6 +200,7 @@ private fun HydraRoot(
                                 vm,
                                 onOpenAdmin = { adminOpen = true },
                                 onOpenAutomations = { automationsOpen = true },
+                                onLanguageChange = onLanguageChange,
                             )
                         }
                     }

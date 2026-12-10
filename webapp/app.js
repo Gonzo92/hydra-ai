@@ -125,8 +125,8 @@ async function boot() {
   state.prefs = (await api("/assistant/api/preferences")).preferences || {};
   const hour = new Date().getHours();
   $("#greeting").textContent = hour < 5 ? "Dobrej nocy" : hour < 12 ? "Dzień dobry" : hour < 18 ? "Dobry dzień" : "Dobry wieczór";
-  $("#home-models").textContent = `${state.bootstrap.policy.routable_models} modeli`;
-  $("#home-providers").textContent = `${state.bootstrap.policy.routable_providers} providerów`;
+  $("#home-models").textContent = `${state.bootstrap.policy.routable_models} ${tr("modeli")}`;
+  $("#home-providers").textContent = `${state.bootstrap.policy.routable_providers} ${tr("providerów")}`;
   const models = state.bootstrap.aliases.concat(state.bootstrap.models.slice(0, 8));
   const opts = Array.from(new Set(["hydra-auto", ...models])).map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
   $("#model-select").innerHTML = opts;
@@ -140,8 +140,8 @@ async function loadHome() {
   try {
     const b = await api("/assistant/api/bootstrap");
     state.bootstrap = b;
-    $("#home-models").textContent = `${b.policy.routable_models} modeli`;
-    $("#home-providers").textContent = `${b.policy.routable_providers} providerów`;
+    $("#home-models").textContent = `${b.policy.routable_models} ${tr("modeli")}`;
+    $("#home-providers").textContent = `${b.policy.routable_providers} ${tr("providerów")}`;
     $("#home-sub").textContent = b.policy.api_cost_pln === undefined
       ? "Twój prywatny asystent. Bez chmury, bez rachunków."
       : "Twój prywatny asystent. Koszt API: 0.00 PLN.";
@@ -364,7 +364,7 @@ async function loadHistory(q = "") {
       <div class="row-item" data-open="${c.id}">
         <div class="row-main">
           <div class="row-title">${c.pinned ? "★ " : ""}${esc(c.title)}</div>
-          <div class="row-sub">${new Date(c.updated_at).toLocaleString("pl-PL", { hour12: false })} · ${c.message_count} wiad.</div>
+          <div class="row-sub">${new Date(c.updated_at).toLocaleString(hydraI18n.locale(), { hour12: false })} · ${c.message_count} ${tr("wiad.")}</div>
         </div>
         <button class="icon-btn" data-menu="${c.id}" title="Opcje">
           <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>
@@ -440,8 +440,8 @@ async function loadAutomations() {
       <div class="row-item">
         <div class="row-main">
           <div class="row-title">${esc(a.name)}</div>
-          <div class="row-sub">${esc(a.trigger_text || "")}${a.next_run_at ? " · następne " + new Date(a.next_run_at).toLocaleString("pl-PL", { hour12: false }) : ""}</div>
-          <div class="row-sub">${a.last_status ? "ostatnio: " + esc(a.last_status) : "brak uruchomień"}${a.status === "proposed" ? " · czeka na zatwierdzenie" : ""}</div>
+          <div class="row-sub">${esc(a.trigger_text || "")}${a.next_run_at ? " · " + tr("następne") + " " + new Date(a.next_run_at).toLocaleString(hydraI18n.locale(), { hour12: false }) : ""}</div>
+          <div class="row-sub">${a.last_status ? tr("ostatnio: ") + esc(a.last_status) : "brak uruchomień"}${a.status === "proposed" ? " · czeka na zatwierdzenie" : ""}</div>
           <div class="actions" style="gap:8px;margin-top:8px">
             <button class="pill" data-auto="run" data-id="${a.id}">Uruchom</button>
             <button class="pill" data-auto="${a.status === "active" ? "pause" : "resume"}" data-id="${a.id}">${a.status === "active" ? "Pauza" : "Wznów"}</button>
@@ -484,7 +484,7 @@ async function loadTasks() {
     <div class="row-item" data-task="${t.id}">
       <div class="row-main">
         <div class="row-title">${esc(t.title || "Zadanie")}</div>
-        <div class="row-sub">${esc(t.status)} · ${new Date(t.created_at).toLocaleString("pl-PL", { hour12: false })} · ${t.tokens_used} tok</div>
+        <div class="row-sub">${esc(t.status)} · ${new Date(t.created_at).toLocaleString(hydraI18n.locale(), { hour12: false })} · ${t.tokens_used} tok</div>
       </div>
       <span class="tag ${t.status === "done" ? "ok" : t.status === "failed" || t.status === "cancelled" ? "bad" : "warn"}">${esc(t.status)}</span>
     </div>`).join("") || '<div class="empty">Brak zadań.</div>';
@@ -498,10 +498,10 @@ document.addEventListener("click", async (e) => {
 async function taskDetail(id) {
   const t = await api(`/assistant/api/tasks/${id}`);
   const result = t.result ? JSON.stringify(t.result, null, 2) : "";
-  const events = (t.events || []).map((e) => `${new Date(e.ts).toLocaleTimeString("pl-PL")} · ${esc(e.kind)}`).join("<br>");
+  const events = (t.events || []).map((e) => `${new Date(e.ts).toLocaleTimeString(hydraI18n.locale())} · ${esc(e.kind)}`).join("<br>");
   sheet(`
     <h3>${esc(t.title || "Zadanie")}</h3>
-    <div class="row-sub" style="margin-bottom:12px">${esc(t.status)} · priorytet ${esc(t.priority)} · ${t.attempts} prób · ${t.tokens_used} tok</div>
+    <div class="row-sub" style="margin-bottom:12px">${esc(t.status)} · ${tr("priorytet")} ${esc(t.priority)} · ${t.attempts} ${tr("prób")} · ${t.tokens_used} tok</div>
     <div class="actions" style="gap:8px">
       <button class="pill" data-t="pause">Pauza</button>
       <button class="pill" data-t="resume">Wznów</button>
@@ -553,7 +553,7 @@ async function loadLimits() {
   const c = d.capacity;
   $("#limits-summary").innerHTML = `
     <div class="metric"><div class="k">Koszt API</div><div class="v">0.00</div><div class="s">PLN · tylko darmowe</div></div>
-    <div class="metric"><div class="k">Dziś</div><div class="v">${d.totals.requests_24h}</div><div class="s">${d.totals.tokens_24h} tokenów</div></div>
+    <div class="metric"><div class="k">Dziś</div><div class="v">${d.totals.requests_24h}</div><div class="s">${d.totals.tokens_24h} ${tr("tokenów")}</div></div>
     <div class="metric"><div class="k">Teoretycznie / dzień</div><div class="v">${c.theoretical_daily_requests ?? "?"}</div><div class="s">suma limitów, niezależność nieudowodniona</div></div>
     <div class="metric"><div class="k">Zweryfikowane</div><div class="v">${c.aggregate_daily_requests === null ? "—" : c.aggregate_daily_requests}</div><div class="s">${c.independence_verified ? "potwierdzone" : "brak potwierdzenia"}</div></div>`;
   const rows = [];
@@ -564,7 +564,7 @@ async function loadLimits() {
     return `<div class="row-item">
       <div class="row-main">
         <div class="row-title">${esc(m.id)}</div>
-        <div class="row-sub">${esc(p.id)} · ${esc(m.limits_source)} · ${left === null || left === undefined ? "limit unknown" : left + " / " + (day.requests_limit ?? "?") + " pozostało"}</div>
+        <div class="row-sub">${esc(p.id)} · ${esc(m.limits_source)} · ${left === null || left === undefined ? "limit unknown" : left + " / " + (day.requests_limit ?? "?") + " " + tr("pozostało")}</div>
       </div>
       <span class="tag ${p.routable ? "ok" : ""}">${p.routable ? "routable" : "blocked"}</span>
     </div>`;
@@ -579,7 +579,7 @@ async function loadMemory() {
     <div class="row-item" data-mem="${m.id}">
       <div class="row-main">
         <div class="row-title">${esc(m.value)}</div>
-        <div class="row-sub">${esc(m.label || "notatka")} · ${new Date(m.updated_at).toLocaleDateString("pl-PL")}${m.enabled ? "" : " · wyłączona"}</div>
+        <div class="row-sub">${esc(m.label || tr("notatka"))} · ${new Date(m.updated_at).toLocaleDateString(hydraI18n.locale())}${m.enabled ? "" : " · wyłączona"}</div>
       </div>
       <button class="icon-btn" data-mem-del="${m.id}" title="Usuń">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 6l12 12M18 6 6 18"/></svg>
@@ -624,7 +624,7 @@ function memorySheet() {
 async function loadSettings() {
   const prefs = (await api("/assistant/api/preferences")).preferences || {};
   $("#set-model").value = prefs.default_model || "hydra-auto";
-  $("#set-lang").value = prefs.language || "pl";
+  $("#set-lang").value = prefs.language || "en";
   $("#set-behavior").value = prefs.behavior || "";
   $("#set-reserve").value = prefs.interactive_reserve_pct ?? 20;
   $("#set-session").textContent = "cookie sesyjne · 12 h";
@@ -713,7 +713,7 @@ async function renderMemory() {
     <div class="actions" style="justify-content:flex-start;margin-bottom:14px;gap:8px">
       ${chip("", "wszystko", total)}${cats.map((c) => chip(c, c, (counts[c] || {}).total || 0)).join("")}
     </div>
-    ${(summary.projects || []).filter((p) => p.project !== "(none)").length ? `<div class="row-sub" style="margin-bottom:10px">projekty: ${summary.projects.filter((p) => p.project !== "(none)").map((p) => `${esc(p.project)} (${p.count})`).join(" · ")}</div>` : ""}
+    ${(summary.projects || []).filter((p) => p.project !== "(none)").length ? `<div class="row-sub" style="margin-bottom:10px">${tr("projekty:")} ${summary.projects.filter((p) => p.project !== "(none)").map((p) => `${esc(p.project)} (${p.count})`).join(" · ")}</div>` : ""}
     <div class="actions" style="justify-content:flex-start;margin-bottom:14px;gap:8px">
       <button class="pill" data-memact="add">+ fakt</button>
       <button class="pill" data-memact="export">eksport</button>
@@ -725,7 +725,7 @@ async function renderMemory() {
       <div class="row-item">
         <div class="row-main">
           <div class="row-title">${esc(m.value)}</div>
-          <div class="row-sub">${esc(m.category)} · ${esc(m.origin)} · ${Math.round((m.confidence || 0) * 100)}% · ${esc(m.label || "notatka")}${m.project ? " · " + esc(m.project) : ""}</div>
+          <div class="row-sub">${esc(m.category)} · ${esc(m.origin)} · ${Math.round((m.confidence || 0) * 100)}% · ${esc(m.label || tr("notatka"))}${m.project ? " · " + esc(m.project) : ""}</div>
         </div>
         <button class="icon-btn" data-mem-edit="${m.id}" title="Edytuj">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 20h4l10-10-4-4L4 16z"/></svg>
@@ -764,14 +764,14 @@ async function memoryAction(kind) {
   }
   if (kind === "consolidate") {
     const r = await api("/assistant/api/memories/consolidate", { method: "POST", body: {} });
-    toast(`Scalono ${r.merged} z ${r.scanned} rekordów`);
+    toast(`${tr("Scalono")} ${r.merged} ${tr("z")} ${r.scanned} ${tr("rekordów")}`);
     return renderMemory();
   }
   if (kind === "search") {
     const q = prompt("Szukaj w pamięci");
     if (!q) return;
     const r = await api(`/assistant/api/memories?q=${encodeURIComponent(q)}`);
-    $("#mem-search-host").innerHTML = `<div class="row-sub" style="margin-bottom:10px">wyniki dla „${esc(q)}”: ${r.memories.length}</div>`;
+    $("#mem-search-host").innerHTML = `<div class="row-sub" style="margin-bottom:10px">${tr("wyniki dla")} „${esc(q)}”: ${r.memories.length}</div>`;
     return;
   }
 }
@@ -804,7 +804,7 @@ async function usersSheet() {
       <div class="row-item">
         <div class="row-main">
           <div class="row-title">${esc(u.username)} ${u.role === "admin" ? "· admin" : ""}${u.enabled ? "" : " · wyłączony"}</div>
-          <div class="row-sub">${u.conversations} rozmów · ${u.memories} pamięci · ${u.tasks} zadań</div>
+          <div class="row-sub">${u.conversations} ${tr("rozmów")} · ${u.memories} ${tr("pamięci")} · ${u.tasks} ${tr("zadań")}</div>
         </div>
         <button class="pill" data-urole="${u.id}" data-current="${u.role}">${u.role === "admin" ? "→ user" : "→ admin"}</button>
         <button class="pill" data-utoggle="${u.id}" data-enabled="${u.enabled}">${u.enabled ? "wyłącz" : "włącz"}</button>
@@ -841,7 +841,7 @@ async function usersSheet() {
         const password = root.querySelector("#nu-pass").value;
         try {
           await api("/assistant/api/users", { method: "POST", body: { username, password, role: root.querySelector("#nu-role").value } });
-          toast("Utworzono " + username);
+          toast(tr("Utworzono") + " " + username);
           usersSheet();
         } catch (err) { toast(String(err.message)); }
       }
@@ -1042,7 +1042,7 @@ loadSettings = async function () {
     div.innerHTML = `<div class="section-label">Urządzenia</div>
       ${(me.devices || []).map((d) => `<div class="row-item"><div class="row-main">
         <div class="row-title">${esc(d.label || "urządzenie")}${d.revoked ? " · unieważnione" : ""}</div>
-        <div class="row-sub">${d.created_at ? new Date(d.created_at).toLocaleDateString("pl-PL") : ""}${d.last_seen ? " · ostatnio " + new Date(d.last_seen).toLocaleString("pl-PL") : ""}</div>
+        <div class="row-sub">${d.created_at ? new Date(d.created_at).toLocaleDateString(hydraI18n.locale()) : ""}${d.last_seen ? " · " + tr("ostatnio") + " " + new Date(d.last_seen).toLocaleString(hydraI18n.locale()) : ""}</div>
       </div>${d.revoked ? "" : `<button class="pill" data-dev-revoke="${d.id}">Unieważnij</button>`}</div>`).join("")}
       <div style="height:10px"></div>
       <button class="pill" data-dev-pair="1">Sparuj inne urządzenie</button>
@@ -1062,7 +1062,7 @@ document.addEventListener("click", async (e) => {
   if (pair) {
     const r = await api("/assistant/api/devices/pair-code", { method: "POST" });
     const out = $("#pair-out");
-    if (out) out.textContent = `Kod: ${r.code} — ważny ${r.expires_in_minutes} min. Wpisz go na nowym urządzeniu.`;
+    if (out) out.textContent = `${tr("Kod:")} ${r.code} — ${tr("ważny")} ${r.expires_in_minutes} ${tr("min.")} ${tr("Wpisz go na nowym urządzeniu.")}`;
   }
 });
 
@@ -1088,20 +1088,20 @@ async function renderBriefing() {
       card.innerHTML = `<h2>Kolej</h2><div class="row-sub">Dodaj trasę w Ustawieniach, aby widzieć najbliższe pociągi.</div>`;
       return;
     }
-    card.innerHTML = `<h2>Najbliższe pociągi <span class="row-sub">${new Date().toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}</span></h2>` +
+    card.innerHTML = `<h2>Najbliższe pociągi <span class="row-sub">${new Date().toLocaleTimeString(hydraI18n.locale(), { hour: "2-digit", minute: "2-digit" })}</span></h2>` +
       routes.map((r) => {
         const d = r.data || {};
         if (!d.available) {
           return `<div class="row-item"><div class="row-main">
             <div class="row-title">${esc(r.label)}</div>
-            <div class="row-sub">niedostępne: ${esc(d.reason || "unknown")}${d.stale ? " · dane sprzed " + Math.round(d.stale.age_seconds / 60) + " min" : ""}</div>
+            <div class="row-sub">${tr("niedostępne:")} ${esc(d.reason || "unknown")}${d.stale ? " · " + tr("dane sprzed") + " " + Math.round(d.stale.age_seconds / 60) + " " + tr("min") : ""}</div>
           </div><span class="tag bad">brak</span></div>`;
         }
         const rows = (d.departures || []).map((x) => {
           const mins = x.minutes_until;
           const delay = x.delay_minutes === null || x.delay_minutes === undefined ? "" : (x.delay_minutes > 0 ? `+${x.delay_minutes} min` : "punktualnie");
-          const plat = x.platform ? ` · peron ${esc(x.platform)}` : "";
-          const when = x.expected_departure ? new Date(x.expected_departure).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }) : "—";
+          const plat = x.platform ? ` · ${tr("peron")} ${esc(x.platform)}` : "";
+          const when = x.expected_departure ? new Date(x.expected_departure).toLocaleTimeString(hydraI18n.locale(), { hour: "2-digit", minute: "2-digit" }) : "—";
           return `<div class="spread" style="padding:6px 0">
             <span class="mono">${esc(when)}${x.train ? " · " + esc(x.train) : ""}</span>
             <span class="row-sub">${esc(delay)}${plat}</span>
@@ -1322,3 +1322,15 @@ loadSettings = async function () {
   await _origSettings71b();
   await renderRailwaySection();
 };
+/* ================= host UI language (browser-side only) ================= */
+window.addEventListener("hydra:lang", () => {
+  try { closeSheet(); } catch (e) { /* ignore */ }
+  try {
+    ["#dev-block", "#integr-block", "#railway-section", "#rw-block", "#briefing-card"].forEach((sel) => {
+      const el = document.querySelector(sel);
+      if (el) el.remove();
+    });
+    if (state.view === "chat") renderMessages();
+    setView(state.view || "home");
+  } catch (e) { /* ignore */ }
+});

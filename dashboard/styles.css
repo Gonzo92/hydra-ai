@@ -474,3 +474,11 @@ pre {
   .mcp-grid { grid-template-columns: 1fr; }
   .mcp-value { font-size: 24px; }
 }
+/* ---------- language switch (host UI i18n) ---------- */
+.lang-switch { display: inline-flex; gap: 4px; align-items: center; margin-right: 4px; }
+.lang-switch button {
+  background: transparent; border: 1px solid var(--line); color: var(--muted);
+  border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 11px;
+  letter-spacing: .04em; cursor: pointer;
+}
+.lang-switch button[aria-pressed="true"] { border-color: var(--text); color: var(--text); }

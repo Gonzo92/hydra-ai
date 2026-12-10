@@ -259,7 +259,7 @@ def _build_context(conv: dict, user_text: str, owner: str,
     # adds latency. Memory still loads for real questions.
     simple = bool(GREETING_RE.match(user_text or "")) or len((user_text or "").strip()) < 12
     mems = [] if simple else _memories_for(owner, user_text, project=conv.get("project"))
-    lang = str(_pref(owner, "language", "pl") or "pl").lower()[:2]
+    lang = str(_pref(owner, "language", "en") or "en").lower()[:2]
     if lang == "pl":
         language_rule = (
             "Językiem użytkownika jest polski. ZAWSZE odpowiadaj po polsku, także na krótkie "
@@ -274,9 +274,14 @@ def _build_context(conv: dict, user_text: str, owner: str,
         )
     try:
         now_local = datetime.now(_user_tz(owner))
-        language_rule += (f" Bieżąca data i godzina (zweryfikowane): {now_local:%Y-%m-%d %H:%M} "
-                          f"{now_local.tzinfo.key}, {_WEEKDAYS_PL[now_local.weekday()]}. "
-                          "Użyj tego, gdy pytanie dotyczy czasu; nigdy nie zmyślaj godziny.")
+        if lang == "pl":
+            language_rule += (f" Bieżąca data i godzina (zweryfikowane): {now_local:%Y-%m-%d %H:%M} "
+                              f"{now_local.tzinfo.key}, {_WEEKDAYS_PL[now_local.weekday()]}. "
+                              "Użyj tego, gdy pytanie dotyczy czasu; nigdy nie zmyślaj godziny.")
+        else:
+            language_rule += (f" Current date and time (verified): {now_local:%Y-%m-%d %H:%M} "
+                              f"{now_local.tzinfo.key}, {_WEEKDAYS_EN[now_local.weekday()]}. "
+                              "Use this when the question is about time; never invent the time.")
     except Exception:  # noqa: BLE001
         pass
     short_input = len((user_text or "").split()) <= 3
@@ -594,7 +599,8 @@ def _tool_web_search(owner: str, args: dict, priority: str = "normal") -> dict:
     q = str(args.get("query") or "").strip()
     if len(q) < 2:
         raise ValueError("query is required")
-    return web.web_search(q, int(args.get("limit") or 6))
+    lang = str(_pref(owner, "language", "en") or "en").lower()[:2]
+    return web.web_search(q, int(args.get("limit") or 6), lang)
 
 
 def _tool_open_url(owner: str, args: dict, priority: str = "normal") -> dict:
@@ -971,6 +977,7 @@ def _route_preference_reply(owner: str, text: str) -> dict | None:
 # ------------------------------------------------------------------ time & date
 
 _WEEKDAYS_PL = ("poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela")
+_WEEKDAYS_EN = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 _MONTHS_PL = ("stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca",
               "sierpnia", "września", "października", "listopada", "grudnia")
 
@@ -1288,7 +1295,7 @@ def _greeting_reply(owner: str, text: str) -> dict | None:
     the wrong language ("Halo?" is also an Indonesian greeting)."""
     if not GREETING_RE.match(text or ""):
         return None
-    lang = str(_pref(owner, "language", "pl") or "pl").lower()[:2]
+    lang = str(_pref(owner, "language", "en") or "en").lower()[:2]
     word = (text or "").strip(" !.,?").lower()
     thanks = word.startswith(("dzi", "thanks"))
     if lang == "pl":
@@ -1383,7 +1390,7 @@ async def transcribe_audio(request: Request, file: UploadFile = File(...),
                            language: str | None = None, duration_ms: int | None = None):
     """Transcribe one recording. The audio is never written to disk."""
     owner = _uid(request)
-    lang = (language or str(_pref(owner, "language", "pl") or "pl")).lower()[:2]
+    lang = (language or str(_pref(owner, "language", "en") or "en")).lower()[:2]
     raw = await file.read()
     mime = (file.content_type or "audio/webm").split(";")[0].strip().lower()
     try:
@@ -2623,7 +2630,7 @@ def _new_profile(display_name: str, role: str = "user") -> str:
     db.execute(
         "INSERT INTO users (id, username, display_name, password_hash, role) VALUES (%s,%s,%s,%s,%s)",
         (uid, username, display_name[:60], auth.hash_password(secrets.token_urlsafe(32)), role))
-    for key, value in (("memory_enabled", True), ("auto_extract", True), ("language", "pl")):
+    for key, value in (("memory_enabled", True), ("auto_extract", True), ("language", "en")):
         db.execute(
             "INSERT INTO user_preferences (owner_id, key, value) VALUES (%s,%s,%s) "
             "ON CONFLICT (owner_id, key) DO NOTHING", (uid, key, json.dumps(value)))

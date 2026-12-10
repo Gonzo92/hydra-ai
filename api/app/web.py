@@ -101,7 +101,7 @@ def _strip_hostiles(text: str) -> str:
                   r"you are now|disregard your rules)", "[filtered]", text)
 
 
-def wikipedia(query: str, lang: str = "pl", limit: int = 5) -> list[dict]:
+def wikipedia(query: str, lang: str = "en", limit: int = 5) -> list[dict]:
     api = f"https://{lang}.wikipedia.org/w/api.php"
     params = {"action": "query", "list": "search", "srsearch": query, "format": "json",
               "srlimit": limit, "utf8": 1}
@@ -154,7 +154,7 @@ def searxng(query: str, limit: int = 6) -> list[dict]:
     return out
 
 
-def web_search(query: str, limit: int = 6) -> dict:
+def web_search(query: str, limit: int = 6, lang: str = "en") -> dict:
     """Real search. Uses SearXNG when configured, otherwise free public APIs."""
     results: list[dict] = []
     engines: list[str] = []
@@ -165,7 +165,7 @@ def web_search(query: str, limit: int = 6) -> dict:
     except Exception as exc:  # noqa: BLE001
         errors.append(f"searxng:{exc}")
     if len(results) < 3:
-        for fn, name in ((lambda: wikipedia(query), "wikipedia"),
+        for fn, name in ((lambda: wikipedia(query, lang), "wikipedia"),
                          (lambda: github_repos(query, 3), "github")):
             try:
                 results += fn()

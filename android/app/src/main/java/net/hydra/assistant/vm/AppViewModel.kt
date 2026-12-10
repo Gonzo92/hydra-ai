@@ -96,7 +96,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var stageText by mutableStateOf<String?>(null)
         private set
     /** Language from the user's profile: drives STT and TTS. */
-    var profileLanguage by mutableStateOf("pl")
+    var profileLanguage by mutableStateOf("en")
         private set
 
     // ---- voice preferences (persisted locally, never sent as content)

@@ -19,7 +19,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +42,7 @@ fun SettingsScreen(
     vm: AppViewModel,
     onOpenAdmin: () -> Unit = {},
     onOpenAutomations: () -> Unit = {},
+    onLanguageChange: (AppLang) -> Unit = {},
 ) {
     var server by remember { mutableStateOf(vm.serverUrl) }
     var pin by remember { mutableStateOf(vm.pin) }
@@ -60,6 +60,30 @@ fun SettingsScreen(
     ) {
         Spacer(Modifier.height(24.dp))
         Text("Ustawienia", style = MaterialTheme.typography.headlineSmall, color = Obsidian.Text)
+
+        Spacer(Modifier.height(18.dp))
+        SectionLabel("Język aplikacji")
+        ObsidianPanel {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Interfejs aplikacji",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Obsidian.Text,
+                )
+                Spacer(Modifier.weight(1f))
+                listOf(AppLang.EN to "English", AppLang.PL to "Polski").forEach { (lang, label) ->
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (Lang.current == lang) Obsidian.Text else Obsidian.Dim,
+                        modifier = Modifier
+                            .padding(start = 12.dp)
+                            .clickable { onLanguageChange(lang) }
+                            .padding(vertical = 8.dp),
+                    )
+                }
+            }
+        }
 
         Spacer(Modifier.height(20.dp))
         SectionLabel("Profil")
@@ -152,7 +176,7 @@ fun SettingsScreen(
                 }
                 DividerLine(Modifier.padding(vertical = 8.dp))
                 Text(
-                    "Tempo mowy: ${"%.1f".format(vm.voiceSpeed)}×",
+                    "Tempo mowy: ${Lang.decimal(vm.voiceSpeed)}×",
                     style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted,
                 )
                 Slider(
@@ -166,7 +190,7 @@ fun SettingsScreen(
                     ),
                 )
                 Text(
-                    "Wysokość głosu: ${"%.1f".format(vm.voicePitch)}",
+                    "Wysokość głosu: ${Lang.decimal(vm.voicePitch)}",
                     style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted,
                 )
                 Slider(
@@ -234,7 +258,7 @@ fun SettingsScreen(
                 }
                 if (vm.bargeInEnabled) {
                     Text(
-                        "Czułość przerwania: ${"%.1f".format(vm.bargeSensitivity)}×",
+                        "Czułość przerwania: ${Lang.decimal(vm.bargeSensitivity)}×",
                         style = MaterialTheme.typography.bodyMedium, color = Obsidian.Muted,
                     )
                     Slider(

@@ -1,10 +1,11 @@
 /* Shell-only cache. Never cache API responses, conversations or credentials. */
-const SHELL = "hydra-shell-v2";
+const SHELL = "hydra-shell-v4";
 const ASSETS = [
   "/app/",
   "/app/index.html",
   "/app/styles.css",
   "/app/app.js",
+  "/app/i18n.js",
   "/app/manifest.webmanifest",
   "/app/icons/icon.svg",
 ];
